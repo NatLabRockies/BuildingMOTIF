@@ -1,314 +1,322 @@
 # WaTr (`watr:`) vocabulary and water-treatment modeling patterns
 
-WaTr is the NAWI water metadata ontology for describing water-treatment equipment,
-treatment processes, media and constituents, telemetry context, and treatment-train
-topology. It is an **extension of ASHRAE 223**, not a separate topology model: WaTr adds
-water-domain terms while reusing `s223:` equipment, connections, connection points,
-properties, roles, external references, and composition.
-
-Use this file when the user's graph targets the WaTr namespace, models a treatment train,
-or needs water-specific equipment/process/media terms. Read `223p_vocabulary.md` alongside
-it for the underlying topology and property patterns.
-
-Authoritative resources:
-
-- Landing page, current download, documentation, and browser:
-  <https://watermetadata.org>
-- Current compiled ontology: <https://watermetadata.org/water.ttl>
-- Source, examples, and BuildingMOTIF template libraries:
-  <https://github.com/DataDrivenCPS/water-ontology>
-
-The ontology is actively developed. Verify terms against the downloaded `water.ttl`
-instead of copying a local name from an old model or guessing from prose.
+WaTr extends ASHRAE 223 with water-treatment equipment, mechanisms, objectives,
+operating roles, media, constituents, and data-quality metadata. Read
+`223p_vocabulary.md` alongside this reference for topology and property patterns.
 
 ## Contents
 
-- [Namespaces and imports](#namespaces-and-imports)
-- [Loading WaTr with BuildingMOTIF](#loading-watr-with-buildingmotif)
-- [Fast path: build WaTr from SCADA or point tags](#fast-path-build-watr-from-scada-or-point-tags)
-- [The three layers of a WaTr model](#the-three-layers-of-a-watr-model)
-- [Topology and composition come from 223](#topology-and-composition-come-from-223)
-- [Water media, constituents, and chemicals](#water-media-constituents-and-chemicals)
-- [Sensors, properties, and water-quality measurements](#sensors-properties-and-water-quality-measurements)
-- [Discover and verify terms before asserting](#discover-and-verify-terms-before-asserting)
+- [Release baseline and sources](#release-baseline-and-sources)
+- [Namespaces, imports, and loading](#namespaces-imports-and-loading)
+- [Build from SCADA or point tags](#build-from-scada-or-point-tags)
+- [Equipment, process, objective, and role](#equipment-process-objective-and-role)
+- [Topology and equipment constraints](#topology-and-equipment-constraints)
+- [Regions and treatment systems](#regions-and-treatment-systems)
+- [Media and composition](#media-and-composition)
+- [Sensors and data quality](#sensors-and-data-quality)
+- [Discover terms and migrate models](#discover-terms-and-migrate-models)
 - [Validation and reporting](#validation-and-reporting)
-- [Gotchas](#gotchas)
 
-Use `scripts/inspect_ontology.py` from the skill directory for quick namespace-preserving
-term probes, or keep equivalent queries in the durable build script. Use the complete URI
-returned by discovery rather than reconstructing a WaTr or 223P IRI from a local name.
+## Release baseline and sources
 
-## Namespaces and imports
+Verified **2026-11-11** against the published `watr.ttl` and `watr-0.3.rc2.ttl`
+(both `owl:versionInfo "0.3.rc2"`) and upstream main at
+`9501c573e5a2749463f3c236ad373fe85110fbc9`. The latest tagged release is
+**v0.3.0.rc2**, a prerelease published November 2; v0.2.0 is the latest stable tag.
+Do not confuse the Git tag `v0.3.0.rc2` with the document version `0.3.rc2`.
 
-The canonical namespace and ontology IRI are different:
+Authoritative resources:
+
+- Landing page and downloads: <https://watermetadata.org/>
+- Moving compiled ontology: <https://watermetadata.org/watr.ttl>
+- Pinned baseline: <https://watermetadata.org/watr-0.3.rc2.ttl>
+- Documentation: <https://watermetadata.org/docs/>
+- Source and examples: <https://github.com/DataDrivenCPS/water-ontology>
+- Release notes: <https://github.com/DataDrivenCPS/water-ontology/releases/tag/v0.3.0.rc2>
+  and <https://github.com/DataDrivenCPS/water-ontology/releases/tag/v0.3.0.rc1>
+
+Merged changes relevant to existing models are the
+[HTTPS namespace migration (#45)](https://github.com/DataDrivenCPS/water-ontology/pull/45),
+[aqueous mixtures (#46)](https://github.com/DataDrivenCPS/water-ontology/pull/46),
+[mechanism/objective/role separation (#39)](https://github.com/DataDrivenCPS/water-ontology/pull/39),
+[223 inheritance and sludge corrections (#49)](https://github.com/DataDrivenCPS/water-ontology/pull/49),
+[223 refresh and HeatExchanger (#50)](https://github.com/DataDrivenCPS/water-ontology/pull/50),
+and [filter changes (#55)](https://github.com/DataDrivenCPS/water-ontology/pull/55)
+including [reflection follow-ups (#56)](https://github.com/DataDrivenCPS/water-ontology/pull/56).
+Earlier PR descriptions can describe intermediate designs; the selected compiled
+artifact and current shapes take precedence.
+
+As of this review, [#52](https://github.com/DataDrivenCPS/water-ontology/pull/52)
+(overridable `sh:defaultValue` inference) and
+[#58](https://github.com/DataDrivenCPS/water-ontology/pull/58) (QUDT 3.4.0 and
+vendored 223 refresh) are **open proposals**, not released behavior. The baseline
+already has `ClassDefaultsRule`, but it reads qualified class requirements, not
+the proposed overridable defaults. Recheck release/merge status before upgrading.
+
+For reproducibility, record the downloaded file, checksum, ontology IRI,
+`owl:versionIRI`, `owl:versionInfo`, and resolved import versions in the durable
+build script. A filename alone does not pin the moving download.
+
+## Namespaces, imports, and loading
+
+Use the permanent, unversioned **term namespace**:
 
 ```turtle
-@prefix watr: <urn:nawi-water-ontology#> .
-
-<urn:nawi-water-ontology> a owl:Ontology .
-```
-
-Do not substitute an HTTP URL for the `watr:` namespace. The HTTP URL is the download
-location; WaTr resources themselves use `urn:nawi-water-ontology#`.
-
-The current compiled ontology imports:
-
-- ASHRAE 223 1.0 model/all — topology, equipment, properties, media, roles
-- QUDT quantity kinds and units
-- SHACL
-
-Consequently, a WaTr model normally uses all of these prefixes:
-
-```turtle
-@prefix watr: <urn:nawi-water-ontology#> .
+@prefix watr: <https://watermetadata.org/ontology/watr#> .
 @prefix s223: <http://data.ashrae.org/standard223#> .
 @prefix qudt: <http://qudt.org/schema/qudt/> .
 @prefix quantitykind: <http://qudt.org/vocab/quantitykind/> .
 @prefix unit: <http://qudt.org/vocab/unit/> .
 ```
 
-## Loading WaTr with BuildingMOTIF
+The latest document's ontology IRI is `https://watermetadata.org/ontology/watr`;
+the baseline versioned document uses
+`https://watermetadata.org/ontology/0.3.rc2/watr`. **Both define the same unversioned
+term IRIs.** Never insert a release version into `watr:Pump` or another term IRI.
+The former `urn:nawi-water-ontology#` namespace and `water.ttl` download are legacy.
 
-WaTr is not packaged in `buildingmotif/libraries/`. Download the current WaTr ontology
-from <https://watermetadata.org/water.ttl> and the 223P ontology it extends from
-<https://open223.info/223p.ttl>. Load 223P first, then WaTr, so the inherited 223P
-vocabulary and class templates are available:
+The baseline imports ASHRAE 223 `1.0/model/all`, QUDT **3.3.0** quantity kinds and
+units, and SHACL. These external ontologies are not bundled into `watr.ttl`.
+Query the resolved import closure before concluding that an external term is missing.
+
+WaTr is not a BuildingMOTIF builtin. Download the selected compiled document and
+223P from <https://open223.info/223p.ttl>. Load 223P before WaTr when its class
+templates are needed, and WaTr before any dependent template library:
 
 ```python
 from rdflib import Namespace
 from buildingmotif import BuildingMOTIF
 from buildingmotif.dataclasses import Library
 
-WATR = Namespace("urn:nawi-water-ontology#")
+WATR = Namespace("https://watermetadata.org/ontology/watr#")
 
-bm = BuildingMOTIF("sqlite://")
-s223 = Library.from_ontology(
-    "path/to/223p.ttl",
-    run_shacl_inference=False,
-)
-watr = Library.from_ontology(
-    "path/to/water.ttl",
-    run_shacl_inference=False,
-)
-watr_graph = watr.get_shape_collection().graph
+# Keep subsequent construction/validation inside this context.
+with BuildingMOTIF("sqlite:///water-model.db") as bm:
+    s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False)
+    watr = Library.from_ontology("path/to/watr-0.3.rc2.ttl", run_shacl_inference=False)
+    watr_graph = watr.get_shape_collection().graph
+    # Resolve using the IRI declared by the selected document, not its download URL.
+    closure, imported_names = bm.ontology_environment.closure_copy(
+        "https://watermetadata.org/ontology/0.3.rc2/watr"
+    )
 ```
 
-Even with BuildingMOTIF's default `ontology_fetch_imports=True`, explicitly load 223P
-before WaTr as shown above when you need its class templates. OntoEnv resolves the
-remaining transitive imports, including QUDT. For an offline workflow, first populate an
-ontology cache or local search directory with WaTr and its import closure; see
-`ontology_imports.md`.
+`run_shacl_inference=False` here controls **library loading/template decompilation**.
+It does not disable model compilation inference. Reuse loaded libraries and the
+closure; do not restart Python for each term probe. For offline import resolution,
+read `ontology_imports.md` and cache the actual import closure first.
 
-Load WaTr **before** a template library whose templates depend on WaTr class templates.
-The water-ontology repository's `libraries/templates/` and
-`libraries/nrel-223p-templates/` are useful examples, but they are external, repo-only
-sample libraries—not BuildingMOTIF builtins and not part of `water.ttl`.
+The source repository's `libraries/templates/` and `libraries/nrel-223p-templates/`
+are separate, repository-only BuildingMOTIF libraries, not part of the ontology
+download. When using extensionless ontology URLs, specify Turtle explicitly in
+RDFLib (`Graph().parse(url, format="turtle")`).
 
-`watr_graph` above is the direct WaTr shape graph, not necessarily the full resolved QUDT
-import closure. Do not conclude that a QUDT term is missing merely because it is absent
-from `watr_graph`; query OntoEnv's resolved closure as described in
-`ontology_imports.md`. Load the libraries once per process and reuse them—restarting Python
-for every term check repeatedly reloads the same ontology closure.
+## Build from SCADA or point tags
 
-When exact QUDT inspection is necessary, build the closure once:
+For compact tags such as `UF-Feed_Pressure_psi`:
 
-```python
-qudt_closure, imported_names = bm.ontology_environment.closure_copy(
-    "urn:nawi-water-ontology"
-)
+1. Inventory distinct equipment IDs, measurement/state/command suffixes and units.
+2. Identify what the source proves. Tags seldom prove process order, inter-unit
+   piping, treatment intent, or ambiguous abbreviations. Resolve material gaps
+   with the user instead of deriving plant facts from vocabulary defaults.
+3. Verify only terms needed by the mapping table, preserving their full IRIs.
+4. Build and validate a representative equipment pattern, including numeric and
+   enumerated properties and observable/actuatable behavior where present.
+5. Expand the same mapping across the input; report unresolved tags and coverage.
 
-def term_exists(term):
-    return (term, None, None) in qudt_closure
+Use direct triples for heterogeneous point leaves and templates for useful repeated
+assemblies. Keep the source inventory, verified mappings, inference, validation,
+and serialization in one durable build script.
+
+## Equipment, process, objective, and role
+
+These are separate facts; topology is a further concern supplied by 223:
+
+| Question | Relation | Example |
+|---|---|---|
+| What is it? | `rdf:type` | `watr:Clarifier` |
+| What mechanism does it perform? | `watr:hasProcess` | `watr:Process-Settling` |
+| What is its intended treatment outcome? | `watr:hasTreatmentObjective` | `watr:TreatmentObjective-Clarification` |
+| How is it commissioned in this plant? | `s223:hasRole` | `watr:Role-Primary` |
+
+```turtle
+:clarifier a watr:Clarifier ;
+    watr:hasProcess watr:Process-Settling ;
+    watr:hasTreatmentObjective watr:TreatmentObjective-Clarification ;
+    s223:hasRole watr:Role-Primary .
 ```
 
-## Fast path: build WaTr from SCADA or point tags
+This fragment shows function only; a complete clarifier also needs its ports.
+Objectives express intent, not measured performance or regulatory compliance.
+Both process and objective relations may occur only on equipment or `s223:System`.
+An entity with an objective must also have a process after inference.
 
-For a CSV containing compact tags such as `UF-Feed_Pressure_psi`, do not begin by
-enumerating the whole WaTr, 223P, or QUDT ontology:
+Controlled `Process-*` and `TreatmentObjective-*` terms can be relation values
+directly. Local instances also work; give each exactly one `rdfs:label` and one
+`rdfs:comment`. Do not mint a local process occurrence when a controlled term
+already expresses the source's meaning.
 
-1. Parse the input and list distinct equipment prefixes, measurement/state/command
-   suffixes, and unit suffixes.
-2. Separate evidence from inference. Tags can support equipment identifiers and
-   measurement associations, but usually do not prove inter-unit piping, process order,
-   or an ambiguous abbreviation such as `DP` or `DFO`. Ask once about those material
-   choices.
-3. Verify only the terms required by the distinct mapping table.
-4. Build one representative unit with representative numeric, enumerated, observable,
-   and actuatable properties; validate it before expanding to every row.
-5. Scale the same visible mapping table across the input. Keep unresolved tags unresolved
-   and report them—"assigned to a node" is not the same as "semantically confirmed."
+### Inference and class obligations
 
-Direct triples are normal for heterogeneous tag leaves. Use templates for repeated
-equipment assemblies when a suitable WaTr/223P template library is available; do not
-author a template merely to type each CSV row.
+`ClassDefaultsRule` supplies single-class qualified process/objective requirements
+from an equipment class and its ancestors when no stated value meets them.
+`ProcessObjectiveRule` adds objectives declared by a process or its ancestors via
+`watr:achievesTreatmentObjective`. That relation belongs in process definitions;
+plant equipment uses `watr:hasTreatmentObjective`.
 
-## The three layers of a WaTr model
+- A `GravityThickener` gains settling and thickening intent through inference.
+- A generic `Thickener` still needs an evidenced mechanism: its broad
+  `UnitProcess` requirement cannot choose a process.
+- A `MembraneBioreactor` needs the modeler to choose microfiltration or
+  ultrafiltration; inference cannot choose an alternative.
+- Roles, physical ports, piping, and plant-specific objectives are not supplied
+  by these rules. Confirm them from evidence.
 
-Keep three concerns distinct:
+BuildingMOTIF compilation runs inference; inspect `model.compile(...).graph` when
+queries need inferred statements. Parsing Turtle alone does not materialize them.
+When inference is disabled in a direct SHACL call, class-required processes and
+objectives must be explicit. A more specific process can meet both child and parent
+requirements; additional processes such as cleaning are allowed.
 
-| Concern | Vocabulary and pattern |
+Do not retain an obsolete equipment type when repurposing an asset: its class
+requirements would infer the old function again.
+
+### Mechanisms are not objectives
+
+- UV equipment uses `Process-UVIrradiation` and, for disinfection equipment,
+  `TreatmentObjective-Disinfection`; `Process-UVDisinfection` is deprecated.
+- Clarifiers and gravity thickeners both use `Process-Settling`, with different
+  objectives. Thickening is no longer a process term.
+- RO implies broad constituent removal, not necessarily desalination. State
+  desalination or a specific removal objective only when evidenced.
+- Nitrification implies ammonia control, not nitrogen removal. Generic UV,
+  ozonation, oxidation and thermal treatment do not by themselves imply disinfection
+  or constituent removal.
+- `Process-Filtration` and `Process-MembraneProcess` are separate branches of
+  separation. MF, UF and RO are in both; membrane distillation and electrodialysis
+  are membrane processes without a filtration parent. RO does not supply
+  solid-liquid separation for activated-sludge coverage.
+
+Roles describe commissioned use rather than instantaneous state. A swing zone may
+carry both aerobic and anoxic roles; dissolved oxygen belongs on an observable
+property. WaTr treatment-stage roles differ from similarly named 223 loop roles.
+
+## Topology and equipment constraints
+
+Use `s223:hasConnectionPoint`, concrete inlet/outlet/bidirectional connection-point
+types, `s223:hasMedium`, connections such as `s223:Pipe`, and `s223:cnx`.
+Do not instantiate abstract `s223:ConnectionPoint` or invent WaTr topology predicates.
+
+| Class | Baseline obligations relevant to construction |
 |---|---|
-| What physical thing is present? | `watr:` equipment type, such as `watr:ReverseOsmosisMembrane`, `watr:Pump`, or `watr:Tank` |
-| What treatment does it perform? | `watr:hasProcess` to a controlled `watr:Process-*` term |
-| How does material flow through it? | 223 topology: `s223:hasConnectionPoint`, concrete connection-point types, `s223:hasMedium`, and connections using `s223:cnx` |
+| `Tank` | At least one fluid port, including a single bidirectional storage port; drain/overflow ports must be fluid outlets |
+| `Reactor` | Fluid inlet and non-drain fluid outlet; return/recirculation ports must be fluid outlets; a process |
+| `SeparationTank` | At least two fluid outlets and a separation process |
+| `Clarifier`, `GravityThickener` | Separate water and sludge outlets; settling and the class's respective objective |
+| `SequencingBatchReactor` | Inherited reactor/separation ports plus a sludge outlet; bidirectional fill/draw does not replace the required inlet and outlet |
+| `Filter` | Filtration process and liquid inlet/outlet (bidirectional permitted); compatible media excluding air and electrical ports |
 
-Do not infer one layer from another in the data you assert. A reverse-osmosis membrane
-class carries a SHACL requirement for the reverse-osmosis process, but the instance still
-needs the explicit `watr:hasProcess` triple to conform.
-
-### Equipment and unit processes
-
-`watr:UnitProcess` is a subclass of `s223:Equipment`. Every instance must have at least
-one `watr:hasProcess` value that conforms to `watr:Process`. More specific WaTr equipment
-classes add tighter process or topology requirements. Examples in the current ontology
-include:
-
-- `watr:Filter` → a filtration process
-- `watr:ReverseOsmosisMembrane` → reverse osmosis
-- `watr:ChlorinationUnit` → chlorination
-- `watr:RapidSandFilter` → rapid-sand filtration
-- `watr:Thickener` → thickening
-- `watr:Tank` → inlet and outlet fluid connection points
-- `watr:SeparationTank` → at least two outlet connection points
-
-Type an asset with the most specific verified class supported by evidence:
+Inspect the actual inherited shapes before specializing further. A storage tank
+does not universally need both a separate inlet and outlet:
 
 ```turtle
-:ro1 a watr:ReverseOsmosisMembrane ;
-    watr:hasProcess watr:Process-ReverseOsmosis ;
-    s223:hasConnectionPoint :ro1-in, :ro1-permeate, :ro1-concentrate .
-```
-
-`watr:UnitProcess` is suitable when the evidence establishes that something performs
-treatment but does not support a more specific equipment design. Do not use a specific
-membrane, reactor, or filter class merely because its associated process name matches.
-
-### Treatment process types
-
-Process terms use the `Process-` local-name convention and form an `rdfs:subClassOf`
-hierarchy rooted at `watr:Process`. The top-level families are:
-
-- `watr:Process-BiologicalProcess`
-- `watr:Process-ChemicalProcess`
-- `watr:Process-PhysicalProcess`
-
-More specific terms can have multiple parents. For example, biofiltration is both
-biological treatment and filtration. Associate the controlled term directly with the
-equipment:
-
-```turtle
-:uv1 a watr:UnitProcess ;
-    watr:hasProcess watr:Process-UVDisinfection .
-```
-
-Do not create an arbitrary instance such as `:my_reverse_osmosis_process` unless the
-application genuinely needs to identify a distinct process occurrence. The ontology and
-its examples normally use the named `watr:Process-*` resource directly.
-
-Do not derive a process IRI mechanically from an equipment name. Search the ontology:
-`watr:UltravioletLightUnit` pairs with `watr:Process-UVDisinfection`, for example, not a
-guessed `Process-UltravioletLight`.
-
-## Topology and composition come from 223
-
-Use the complete 223 patterns from `223p_vocabulary.md`. The minimum equipment-port
-pattern is:
-
-```turtle
-:tank1 a watr:Tank ;
-    s223:hasConnectionPoint :tank1-in, :tank1-out .
-
-:tank1-in a s223:InletConnectionPoint ;
-    s223:hasMedium s223:Fluid-Water .
-
-:tank1-out a s223:OutletConnectionPoint ;
+:storage a watr:Tank ; s223:hasConnectionPoint :storage-port .
+:storage-port a s223:BidirectionalConnectionPoint ;
     s223:hasMedium s223:Fluid-Water .
 ```
 
-Use a connection such as `s223:Pipe` between equipment ports and connect it with
-`s223:cnx`. Use `s223:contains` for composite equipment and `s223:mapsTo` to relate an
-internal component's exposed port to the containing equipment's port.
+`watr:Pump` and `watr:Filter` sit beside their 223 counterparts to permit sludge
+pumps and air-scoured/electrically powered filters that 223 constraints reject.
+Do not automatically add `s223:Pump` or `s223:Filter`: reflection rules add these
+types only when their 223 requirements are met. The released ontology also has
+`s223:Pump rdfs:subClassOf watr:Pump` and
+`s223:Filter rdfs:subClassOf watr:Filter`; a 223 filter therefore inherits WaTr's
+filtration requirement when both ontologies are loaded. Report `sh:Info` workaround
+markers separately from incompatibility violations. Water/oil filter ports remain
+incompatible; excluding air does not relax every medium check.
+
+For composite equipment, use `s223:contains` for hardware and `s223:mapsTo` from
+internal ports to exposed container ports. `mapsTo` is one-to-one in both directions;
+parallel child ports need a supported junction/manifold rather than many-to-one
+mapping. Do not connect contained hardware directly to equipment outside its container.
+
+## Regions and treatment systems
+
+`watr:EquipmentRegion` represents a functional portion of equipment, even without a
+partition. It needs exactly one direct equipment parent via inverse `s223:contains`,
+a process, and at least one connection point. Containment must be acyclic and end
+at equipment that is not a region. A region is not an `s223:PhysicalSpace`,
+`DomainSpace`, or `Zone`. Locate sensors on the region or port they observe.
+
+Use `s223:hasMember` for an `s223:System` and its members; use `s223:contains` for
+equipment composition. State compound processes such as `Process-A2O` on the train
+and constituent activities on the relevant performers. `watr:includesProcess`
+describes process steps; it is not a subclass relation.
+
+System coverage follows nested `hasMember*` and `contains*` paths, including regions
+and component hardware. Missing steps produce warnings. Coverage does not infer
+flow order, residence time, or recirculation from piping, and containment does not
+copy a child's processes/objectives onto its parent. Equipment class defaults do
+not supply a system's claimed process.
+
+## Media and composition
+
+Use the named, self-typed medium term directly as `s223:hasMedium`:
+
+- `Water-Freshwater`, `Water-Seawater`, `Water-Brackish`, and `Water-Brine` are
+  subclasses of `s223:Fluid-Water` with explicit constituent composition.
+- `Fluid-Sludge` is an `s223:Mix-Fluid`, **not** an `s223:Fluid-Water`.
+  `Sludge-MixedLiquor` specializes it. Preserve the sludge medium instead of
+  substituting generic water to satisfy a pump shape.
+- A flowing medium is distinct from the sand, carbon, resin, or membrane doing
+  treatment; those materials are not the `hasMedium` of the pipe.
+
+Shared constituents make aqueous media compatible under 223's mixture rules.
+Sludge shares water's H2O constituent, but its port cannot satisfy a clarifier's
+separate water-outlet requirement. Compatibility does not establish equal
+composition, material balance, treatment efficiency, or equipment suitability.
+
+Composition uses `s223:composedOf` properties with `s223:ofConstituent` and QUDT
+quantity kind/unit. A reusable local medium must self-type, subclass the appropriate
+medium, and state its constituents directly: composition triples are not inherited.
 
 ```turtle
-:ro-skid a watr:UnitProcess ;
-    watr:hasProcess watr:Process-ReverseOsmosis ;
-    s223:contains :ro-membrane ;
-    s223:hasConnectionPoint :skid-in, :skid-permeate .
-
-:ro-membrane a watr:ReverseOsmosisMembrane ;
-    watr:hasProcess watr:Process-ReverseOsmosis ;
-    s223:hasConnectionPoint :membrane-in, :membrane-permeate .
-
-:membrane-in s223:mapsTo :skid-in .
-:membrane-permeate s223:mapsTo :skid-permeate .
-```
-
-Do not replace these relations with imagined WaTr-specific equivalents. The current WaTr
-ontology defines `watr:hasProcess` and data-quality relations, but deliberately delegates
-topology, containment, roles, properties, and media relations to `s223:`.
-
-## Water media, constituents, and chemicals
-
-Use `s223:hasMedium` on connection points and connections. Choose the most specific
-available medium class supported by evidence:
-
-- 223 provides broad terms such as `s223:Fluid-Water` and `s223:Mix-Fluid`.
-- WaTr adds `watr:Water-Brackish`, `watr:Water-Brine`,
-  `watr:Water-Freshwater`, `watr:Water-Seawater`, `watr:Fluid-Sludge`, and
-  `watr:Sludge-MixedLiquor`.
-
-WaTr media resources are class-like controlled terms and are self-typed in the ontology,
-following the 223 enumeration pattern. Use the term as the `hasMedium` value:
-
-```turtle
-:feed-in a s223:InletConnectionPoint ;
-    s223:hasMedium watr:Water-Brackish ;
-    s223:hasRole watr:Role-Feed .
-
-:sludge-out a s223:OutletConnectionPoint ;
-    s223:hasMedium watr:Fluid-Sludge .
-```
-
-Composition uses `s223:composedOf` with quantifiable properties whose
-`s223:ofConstituent` identifies the substance. WaTr includes constituent families such as
-organics, salts, solids, suspended solids, ammonia, nitrate, nitrite, bacteria, metals,
-and dissolved oxygen, plus treatment chemicals such as coagulants, flocculants,
-disinfectants, and pH adjusters.
-
-```turtle
-:brine-15-percent
-    a watr:Class, sh:NodeShape, :brine-15-percent ;
+:brine15 a watr:Class, sh:NodeShape, :brine15 ;
+    rdfs:label "15 percent brine" ;
+    rdfs:comment "Reusable brine designation with 15 percent salt by mass." ;
     rdfs:subClassOf watr:Water-Brine ;
+    watr:hasCompleteComposition true ;
     s223:composedOf [
-        a s223:QuantifiableProperty ;
-        s223:hasValue 15 ;
-        s223:ofConstituent watr:Salt-NaCl ;
+        a s223:QuantifiableProperty ; s223:ofConstituent watr:Salt-NaCl ;
         qudt:hasQuantityKind quantitykind:MassFraction ;
-        qudt:hasUnit unit:PERCENT
+        qudt:hasUnit unit:PERCENT ; s223:hasValue 15
+    ], [
+        a s223:QuantifiableProperty ; s223:ofConstituent s223:Constituent-H2O ;
+        qudt:hasQuantityKind quantitykind:MassFraction ;
+        qudt:hasUnit unit:PERCENT ; s223:hasValue 85
     ] .
 ```
 
-Only mint a project-specific medium class when its composition is a reusable part of the
-model. For a measured concentration at one location, model a property with
-`s223:ofMedium` and `s223:ofSubstance` instead.
+Partial composition is allowed. Percent fractions must lie in 0–100 with consistent
+intervals; totals on a common basis cannot exceed 100. Only assert
+`watr:hasCompleteComposition true` when the source supports completeness: its
+fractions must permit a total of 100%. Complement inference needs a complete
+composition, common percent basis, exactly one unquantified fraction, and eligible
+exact other fractions; it cannot fill arbitrary missing concentrations or ranges.
 
-## Sensors, properties, and water-quality measurements
+For a measured concentration at one location, use a property with `s223:ofMedium`
+and `s223:ofSubstance` instead of minting a reusable medium class.
 
-WaTr sensor classes extend 223 sensor classes—examples include
-`watr:ConductivitySensor`, `watr:OxygenDemandSensor`, `watr:pHSensor`, and
-`watr:TotalOrganicCompoundConcentrationSensor`. The measurement pattern remains 223:
+## Sensors and data quality
 
-1. The sensor `s223:observes` one observable property.
-2. The sensor has an `s223:hasObservationLocation`.
-3. The property carries QUDT quantity kind and unit.
-4. Add `s223:ofMedium` and/or `s223:ofSubstance` when they are needed to distinguish what
-   the number describes.
+Use `s223:observes` for the sensor's observable property and
+`s223:hasObservationLocation` for its actual location. WaTr sensor types extend
+verified 223 sensor classes; examples include `ConductivitySensor`, `OxygenMeter`,
+`pHSensor`, and `TotalOrganicCompoundConcentrationSensor`.
 
 ```turtle
 :toc-sensor a watr:TotalOrganicCompoundConcentrationSensor ;
-    s223:observes :toc ;
-    s223:hasObservationLocation :sample-port .
-
+    s223:observes :toc ; s223:hasObservationLocation :sample-port .
 :toc a s223:QuantifiableObservableProperty ;
     s223:ofMedium s223:Fluid-Water ;
     s223:ofSubstance watr:Constituent-Organics ;
@@ -316,26 +324,10 @@ WaTr sensor classes extend 223 sensor classes—examples include
     qudt:hasUnit unit:MilliGM-PER-L .
 ```
 
-Use QUDT's `qudt:hasQuantityKind` and `qudt:hasUnit`; do not use similarly named
-`s223:` properties. Check terms against the imported QUDT version and follow the
-deprecation check in `223p_vocabulary.md`.
-
-Before scaling a tag mapper, run the complete representative-pattern preflight in
-`223p_vocabulary.md`. Then confirm the WaTr-specific obligations:
-
-- every specific WaTr unit process has its required `watr:hasProcess`;
-- every water-quality property identifies the medium and/or substance needed to
-  disambiguate the measurement;
-- concrete WaTr classes meet their class-specific inlet, outlet, medium, and process
-  constraints;
-- project-specific media or constituents are minted only when the source supports them.
-
-Do not substitute a dimensionally related but differently scaled unit merely to make
-validation pass. For example, `mW/cm²` cannot silently become `mW/m²`; convert the values
-or represent and document an exact project unit.
-
-These are useful starting mappings for common tag suffixes, not permission to skip the
-current-closure and deprecation checks:
+Use QUDT's `qudt:hasQuantityKind` and `qudt:hasUnit`. Check the resolved version and
+deprecations using `223p_vocabulary.md`. Preserve unit scale; `mW/cm²` cannot silently
+become `mW/m²`. These starting mappings still require source-context and selected-closure
+checks before scaling a mapper:
 
 | Source suffix | Typical quantity kind | Typical QUDT unit |
 |---|---|---|
@@ -347,186 +339,115 @@ current-closure and deprecation checks:
 | `NTU` | `quantitykind:Turbidity` | `unit:NTU` |
 | `%` | context-dependent, often `quantitykind:DimensionlessRatio` | `unit:PERCENT` |
 | `ppm` / `ppb` | context-dependent concentration or ratio | `unit:PPM` / `unit:PPB` |
-| `gal` | `quantitykind:Volume` | `unit:GAL_US` |
+| `gal` | `quantitykind:Volume` | `unit:GAL_US` (confirm US gallon) |
 | `s` / `min` / `hr` | `quantitykind:Time` | `unit:SEC` / `unit:MIN` / `unit:HR` |
 | `V` / `A` | `quantitykind:Voltage` / `quantitykind:ElectricCurrent` | `unit:V` / `unit:A` |
 | `count/mL` | `quantitykind:NumberDensity` | `unit:NUM-PER-MilliL` |
 
-### Data quality and aggregation
-
-WaTr adds relations to contextualize `s223:QuantifiableProperty` nodes:
-
-`watr:hasAccuracy`, `hasPrecision`, `hasBias`, `hasResponseTime`,
-`hasNumericResolution`, `hasNumericRange`, `hasVariableRange`,
+Measurement characterization relations (`hasAccuracy`, `hasPrecision`, `hasBias`,
+`hasResponseTime`, `hasNumericResolution`, `hasNumericRange`, `hasVariableRange`,
 `hasMeasurementRange`, `hasTemporalResolution`, `hasTemporalRange`,
-`hasCalibrationCurve`, `hasDropRate`, `hasProcessedData`, and `hasAggregation`.
-
-Most of these point to another `s223:QuantifiableProperty`, not directly to a bare
-literal. Put the value and unit on that property:
+`hasCalibrationCurve`, and `hasDropRate`) link a quantifiable property to another
+`s223:QuantifiableProperty`, with value, kind, and unit on that metadata property.
+`hasMeasurementRange` can also occur directly on a sensor. For example:
 
 ```turtle
-:flow-sensor a watr:FlowSensor ;
-    s223:observes :flow ;
-    watr:hasMeasurementRange :flow-range .
-
-:flow a s223:QuantifiableObservableProperty ;
-    qudt:hasQuantityKind quantitykind:VolumeFlowRate ;
-    qudt:hasUnit unit:L-PER-SEC .
-
-:flow-range a s223:QuantifiableProperty ;
-    s223:hasValue 100 ;
-    qudt:hasQuantityKind quantitykind:VolumeFlowRate ;
-    qudt:hasUnit unit:L-PER-SEC .
+:flow watr:hasMeasurementRange :upper-bound ;
+    watr:hasProcessedData :hourly-mean .
+:upper-bound a s223:QuantifiableProperty ;
+    s223:hasAspect s223:Aspect-HighLimit ; s223:hasValue 100 ;
+    qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:hasUnit unit:L-PER-SEC .
+:hourly-mean a s223:QuantifiableProperty ;
+    s223:hasAspect watr:Aggregate-Mean ;
+    watr:hasAggregation watr:Aggregation-Mean ;
+    qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:hasUnit unit:L-PER-SEC ;
+    watr:hasTemporalResolution :one-hour .
+:one-hour a s223:QuantifiableProperty ; s223:hasValue 1 ;
+    qudt:hasQuantityKind quantitykind:Time ; qudt:hasUnit unit:HR .
 ```
 
-`watr:hasAggregation` has maximum count one and points to an aggregation term such as
-`watr:Aggregation-Max`. For a percentile, mint an instance of
-`watr:Aggregation-Percentile` (for example, `:Percentile-95`) rather than treating the
-numeric percentile as a bare aggregation value.
+`hasProcessedData` points to a separate quantifiable property. Its `s223:hasAspect`
+records a processing method, such as `Aggregate-Mean` or `Interpolation-Linear`;
+`hasAggregation` records interpretation, such as `Aggregation-Mean`. They are
+distinct vocabularies. At most one aggregation value is permitted, and it must
+conform to `EnumerationKind-Aggregation`. A percentile uses a local instance of
+`Aggregation-Percentile`, not a bare numeric aggregation value. Shapes do not
+prove that processing occurred or that methods, units and uncertainty agree.
 
-## Discover and verify terms before asserting
+## Discover terms and migrate models
 
-WaTr classes are generally marked `a watr:Class`; many are also `sh:NodeShape`. They are
-not consistently declared `owl:Class`, so an OWL-only lookup will miss valid terms.
-
-```python
-from rdflib import Namespace
-from rdflib.namespace import OWL, RDF, RDFS, SH, SKOS
-
-WATR = Namespace("urn:nawi-water-ontology#")
-
-def watr_term(local_name: str):
-    term = WATR[local_name]
-    exists = (
-        (term, RDF.type, WATR.Class) in watr_graph
-        or (term, RDF.type, SH.NodeShape) in watr_graph
-        or (term, RDF.type, RDF.Property) in watr_graph
-    )
-    if not exists:
-        return None
-    deprecated = next(watr_graph.objects(term, OWL.deprecated), None)
-    if deprecated is not None and deprecated.toPython():
-        print(f"WARNING: {local_name} is deprecated")
-    return term
-
-def search_watr(*words: str, limit: int = 100):
-    wanted = [word.lower().replace("_", " ") for word in words]
-    candidates = set(watr_graph.subjects(RDF.type, WATR.Class))
-    candidates |= set(watr_graph.subjects(RDF.type, SH.NodeShape))
-    candidates |= set(watr_graph.subjects(RDF.type, RDF.Property))
-    hits = []
-    for term in candidates:
-        if not str(term).startswith(str(WATR)):
-            continue
-        local = str(term).split("#")[-1]
-        fields = [local.replace("_", " ").replace("-", " ")]
-        fields += [str(v) for v in watr_graph.objects(term, RDFS.label)]
-        fields += [str(v) for v in watr_graph.objects(term, RDFS.comment)]
-        fields += [str(v) for v in watr_graph.objects(term, SKOS.definition)]
-        haystack = " ".join(fields).lower()
-        if all(word in haystack for word in wanted):
-            hits.append(local)
-    return sorted(set(hits))[:limit]
-
-print(watr_term("ReverseOsmosisMembrane"))
-print(search_watr("reverse", "osmosis"))
-print(search_watr("nitrate"))
-```
-
-Walk the hierarchy to find specific equipment or process terms:
+Use `scripts/inspect_ontology.py` or equivalent queries in the durable build script.
+Preserve full IRIs from discovery. An OWL-only or `watr:Class`-only search misses
+terms: `UnitProcess`, for example, is declared `rdfs:Class` in the baseline.
 
 ```python
-def watr_descendants(local_name: str, limit: int = 200):
-    root = WATR[local_name]
-    query = """
-    SELECT DISTINCT ?term WHERE {
-      ?term rdfs:subClassOf+ ?root .
-      FILTER(STRSTARTS(STR(?term), STR(watr:)))
+from rdflib import URIRef
+from rdflib.namespace import DCTERMS, OWL, RDF, RDFS, SH
+
+def describe_term(iri):
+    term = URIRef(iri)
+    if not any(watr_graph.triples((term, None, None))):
+        raise ValueError(f"No definition in the selected WaTr graph: {term}")
+    return {
+        "iri": term,
+        "types": list(watr_graph.objects(term, RDF.type)),
+        "parents": list(watr_graph.objects(term, RDFS.subClassOf)),
+        "deprecated": list(watr_graph.objects(term, OWL.deprecated)),
+        "replacements": list(watr_graph.objects(term, DCTERMS.isReplacedBy)),
+        "property_shapes": list(watr_graph.objects(term, SH.property)),
     }
-    ORDER BY ?term
-    """
-    rows = watr_graph.query(
-        query,
-        initNs={"rdfs": RDFS, "watr": WATR},
-        initBindings={"root": root},
-    )
-    return [str(row.term).split("#")[-1] for row in rows][:limit]
 
-print(watr_descendants("UnitProcess"))
-print(watr_descendants("Process"))
-print(watr_descendants("Constituent-Particles"))
+print(describe_term("https://watermetadata.org/ontology/watr#UnitProcess"))
 ```
 
-Inspect a candidate's SHACL constraints before using it; specific equipment often requires
-a particular process, number/direction of ports, medium family, or role:
+Inspect inherited `sh:property`, `sh:node`, `sh:or`/`sh:xone`, qualified counts,
+required roles and media before asserting a type. For treatment queries that must
+handle controlled terms and local instances, use paths starting with
+`rdf:type?/rdfs:subClassOf*`; resolve explicit `targetsConstituent` before inherited
+targets. See the upstream
+[query guide](https://watermetadata.org/docs/guides/querying_treatment_function.html).
 
-```python
-def describe_watr_shape(local_name: str):
-    term = WATR[local_name]
-    print("parents:", list(watr_graph.objects(term, RDFS.subClassOf)))
-    for shape in watr_graph.objects(term, SH.property):
-        print({
-            "path": next(watr_graph.objects(shape, SH.path), None),
-            "class": next(watr_graph.objects(shape, SH["class"]), None),
-            "hasValue": next(watr_graph.objects(shape, SH.hasValue), None),
-            "min": (
-                next(watr_graph.objects(shape, SH.minCount), None)
-                or next(watr_graph.objects(shape, SH.qualifiedMinCount), None)
-            ),
-            "max": (
-                next(watr_graph.objects(shape, SH.maxCount), None)
-                or next(watr_graph.objects(shape, SH.qualifiedMaxCount), None)
-            ),
-        })
+For legacy models, migrate namespace IRIs throughout RDF and dependent templates,
+SHACL/SPARQL and scripts, then follow `owl:deprecated` and `dcterms:isReplacedBy`:
 
-describe_watr_shape("Tank")
-describe_watr_shape("ReverseOsmosisMembrane")
-```
+| Deprecated term | Current expression |
+|---|---|
+| `Process-UVDisinfection` | `hasProcess Process-UVIrradiation`; disinfection intent belongs on `hasTreatmentObjective` |
+| `Process-Sedimentation` | `hasProcess Process-Settling` |
+| `Process-Thickening` | `hasTreatmentObjective TreatmentObjective-Thickening`, plus an evidenced mechanism |
+| `Role-NitrogenRemoval` | `hasTreatmentObjective TreatmentObjective-NitrogenRemoval` |
+| `Role-Backwash` | `hasProcess Process-Backwashing` |
+| `TreatmentObjective-SolidsRemoval` | `TreatmentObjective-SuspendedSolidsRemoval`; dissolved-solids removal is separate |
+
+A replacement can change the **predicate and meaning**, not just the object IRI.
+Do not run a blanket local-name replacement. Deprecated published HTTPS terms remain
+defined, but SHACL does not necessarily flag their use; inspect deprecations explicitly.
+Revalidate after migration against the selected ontology and import closure.
 
 ## Validation and reporting
 
-Validate the data graph against the WaTr shape collection using the normal iterative
-BuildingMOTIF workflow in `validation.md`. Imports must be resolved so that inherited 223
-constraints are present:
+Follow `validation.md` with the resolved WaTr shape collection. Model compilation
+materializes inference without turning inferred class defaults into source evidence:
 
 ```python
 ctx = model.validate([watr.get_shape_collection()])
-
 print("valid:", ctx.valid)
 for focus, failures in ctx.diffset.items():
     for failure in failures:
         print(focus, failure.reason())
 ```
 
-Translate failures into water-treatment language:
+Check class-specific ports, process/objective requirements, explicit roles,
+measurement context, composition bounds and system coverage on representative data
+before scaling. Keep original source assertions and compiled results distinguishable.
+Do not serialize only the raw model while claiming it contains materialized defaults.
 
-- "`tank1` needs an inlet carrying a fluid medium"
-- "`ro1` is typed as a reverse-osmosis membrane but has no reverse-osmosis process"
-- "`clarifier1` needs two outlet connection points"
+Report violations, warnings and information separately and state the caller's severity
+policy. Upstream conforming examples allow Info but reject Warning and Violation;
+an application's policy may differ. An unconnected port can be an intentional boundary
+or an error, and a workaround Info is not evidence of incompatible media.
 
-Keep the underlying SHACL result available, but do not report only `qualifiedMinCount` or
-`sh:path` jargon.
-
-## Gotchas
-
-- **WaTr is `urn:nawi-water-ontology#`, not `https://watermetadata.org/...`.**
-- **WaTr extends 223.** Use `s223:` for topology, composition, roles, properties, and
-  observations; do not invent parallel `watr:` predicates.
-- **A piece of equipment and its treatment process are different facts.** Assert both
-  the equipment type and the required `watr:hasProcess` value.
-- **Specific WaTr classes carry active SHACL constraints.** Typing something as
-  `watr:Tank`, `SeparationTank`, `PlugFlowReactor`, or `SequencingBatchReactor` commits
-  the model to required connection points and media.
-- **`s223:mapsTo` is one-to-one in both directions.** It cannot represent several
-  parallel child ports manifolded into one composite port; model a real junction/manifold
-  when evidence supports it, or leave the parallel internal ports unaggregated and report
-  that simplification.
-- **Processes and controlled media/constituent/role terms use class-like self-typing.**
-  Use the named term as the relation value; do not assume every vocabulary item behaves
-  like an ordinary `owl:Class`.
-- **Use concrete 223 connection-point subclasses.** Never instantiate the abstract
-  `s223:ConnectionPoint`.
-- **The website ontology is moving.** Search the current graph and inspect its shapes
-  before mapping a P&ID label or accepting a repair proposal.
-- **Ontology and templates are separate artifacts.** `water.ttl` supplies vocabulary and
-  shapes. The source repository's YAML libraries supply reusable BuildingMOTIF templates.
+Translate findings into domain terms, for example “the gravity thickener needs a
+separate water outlet” or “the A2O train has no performer for recirculation,” and
+retain the underlying report. A clean validation result establishes conformance to
+the loaded shapes, not treatment effectiveness or correctness of unevidenced plant facts.
