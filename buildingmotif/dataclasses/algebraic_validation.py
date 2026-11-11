@@ -27,6 +27,7 @@ The library decides nothing: :class:`AlgebraicValidationContext` only *proposes*
 ranked, gated repairs. Applying one is always the caller's choice.
 """
 import logging
+import re
 import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -48,6 +49,7 @@ from typing import (
 )
 
 from rdflib import Graph, Literal, Namespace, URIRef
+from rdflib.namespace import NamespaceManager
 from rdflib.term import Node
 from rdflib.util import from_n3
 
@@ -66,7 +68,7 @@ REPAIR = Namespace("urn:buildingmotif:repair#")
 
 class GateOutcome(Protocol):
     """Structural type for the verdict shifty's gate returns for a candidate
-    ``ΔG`` (:meth:`shifty.RepairSession.gate`). Only the two soundness flags the
+    ``ΔG`` (:meth:`shifty.experimental.repair.RepairSession.gate`). Only the two soundness flags the
     repair layer reads are pinned here."""
 
     @property
@@ -195,7 +197,7 @@ class ShiftyFailure(Protocol):
     """The part of pyshifty's ``Failure`` this module reads.
 
     ``Failure`` is pyshifty's name for one focus node failing one statement --
-    what :meth:`shifty.RepairSession.witnesses` returns. Spelled
+    what :meth:`shifty.experimental.repair.RepairSession.witnesses` returns. Spelled
     ``ShiftyFailure`` here to keep it distinct from
     :class:`buildingmotif.dataclasses.validation_result.Failure`, which is
     BuildingMOTIF's own engine-independent failure protocol -- the one
@@ -339,10 +341,13 @@ def _engine_term_to_node(term: object) -> Optional[Node]:
         return URIRef(term)
 
 
-def _obligation_path(term: object) -> Tuple[Optional[Node], Optional[str]]:
+def _obligation_path(
+    term: object, namespaces: NamespaceManager
+) -> Tuple[Optional[Node], Optional[str]]:
     """Split an obligation's ``path`` into an RDF term and a display label.
 
-    A cardinality deficit on a plain predicate reports an N-Triples IRI. A
+    A cardinality deficit on a plain predicate reports an N-Triples IRI or a
+    prefixed name resolved against the engine's input namespaces. A
     *nested* deficit -- one about a value the focus already reaches, rather than
     about the focus -- reports pyshifty's rendering of a SHACL property path
     instead, e.g. ``rdf:type/rdfs:subClassOf*``. That is not an RDF term, and
@@ -363,6 +368,13 @@ def _obligation_path(term: object) -> Tuple[Optional[Node], Optional[str]]:
         node = _engine_term_to_node(text)
         if node is not None:
             return node, None
+    # pyshifty 0.6 abbreviates simple predicates using the input's prefixes.
+    # Only accept a single prefixed name; compound property paths stay labels.
+    if re.fullmatch(r"(?:[A-Za-z_][\w.-]*)?:[\w.-]+", text):
+        try:
+            return from_n3(text, nsm=namespaces), None
+        except KeyError:
+            pass
     return None, text
 
 
@@ -557,7 +569,9 @@ class AlgebraicReason:
         return hash(self.reason())
 
 
-def _match_slot(candidates: Sequence[Tuple], obligation: object) -> Tuple:
+def _match_slot(
+    candidates: Sequence[Tuple], obligation: object, namespaces: NamespaceManager
+) -> Tuple:
     """Pick the shape-map slot an obligation is about, or report nothing.
 
     ``candidates`` are the failing slots the shape states on this
@@ -582,7 +596,15 @@ def _match_slot(candidates: Sequence[Tuple], obligation: object) -> Tuple:
         or getattr(qualifier, "render", None)
         or ""
     )
-    matched = [c for c in candidates if c[0] and str(c[0]) in rendered]
+    matched = [
+        c
+        for c in candidates
+        if c[0]
+        and (
+            str(c[0]) in rendered
+            or URIRef(c[0]).n3(namespace_manager=namespaces) in rendered
+        )
+    ]
     if len(matched) != 1:
         return (None, None, ())
     _, slot, needs, near_misses = matched[0]
@@ -922,12 +944,14 @@ class RepairWitness:
         nested: List[Tuple[object, Optional[Node], Optional[str]]] = []
         for obligation in obligations:
             node = _engine_term_to_node(getattr(obligation, "node", None))
-            path, path_label = _obligation_path(getattr(obligation, "path", None))
+            path, path_label = _obligation_path(
+                getattr(obligation, "path", None), self.context._engine_namespaces
+            )
             if node != self.focus or path is None:
                 nested.append((obligation, node, path_label))
                 continue
             slot, needs, near_misses = _match_slot(
-                index.get((node, path), ()), obligation
+                index.get((node, path), ()), obligation, self.context._engine_namespaces
             )
             top_level.append(
                 MissingEdge(
@@ -1004,7 +1028,9 @@ class RepairWitness:
             return False
         for obligation in obligations:
             node = _engine_term_to_node(getattr(obligation, "node", None))
-            path, _ = _obligation_path(getattr(obligation, "path", None))
+            path, _ = _obligation_path(
+                getattr(obligation, "path", None), self.context._engine_namespaces
+            )
             if node != self.focus or path is None:
                 return True
         return False
@@ -1460,15 +1486,15 @@ class TemplateGuidedRepair:
         """Yield (repeat_counts, any_choices) plan specs over the tree's
         decision points. ``Repeat`` nodes use their minimum count (>=1);
         ``Any`` nodes are enumerated as separate base plans."""
-        shifty = require_shifty()
+        from shifty.experimental import repair
 
         repeats: List[Tuple[int, int]] = []
         anys: List[Tuple[int, int]] = []
         for c in rt.choices():
-            if c.kind == shifty.ChoiceKind.Repeat:
+            if c.kind == repair.ChoiceKind.Repeat:
                 count = c.min if (c.min and c.min > 0) else 1
                 repeats.append((c.node_id, count))
-            elif c.kind == shifty.ChoiceKind.Any:
+            elif c.kind == repair.ChoiceKind.Any:
                 anys.append((c.node_id, c.branches or 1))
         if not anys:
             yield (repeats, [])
@@ -1478,10 +1504,10 @@ class TemplateGuidedRepair:
             yield (repeats, [(anys[i][0], combo[i]) for i in range(len(anys))])
 
     def _build_plan(self, spec):
-        shifty = require_shifty()
+        from shifty.experimental import repair
 
         repeats, anys = spec
-        plan = shifty.RepairPlan()
+        plan = repair.RepairPlan()
         for node_id, count in repeats:
             plan.count(node_id, count)
         for node_id, branch in anys:
@@ -1588,15 +1614,15 @@ class TemplateGuidedRepair:
     def _synthesize_tree(self, rt, fuel: int) -> Optional[Graph]:
         """Greedily fold one repair (sub)tree into a concrete additions graph,
         recursing through nested ConformsTo holes until ``fuel`` runs out."""
-        shifty = require_shifty()
+        from shifty.experimental import repair
 
         if fuel <= 0:
             return None
-        plan = shifty.RepairPlan()
+        plan = repair.RepairPlan()
         for c in rt.choices():
-            if c.kind == shifty.ChoiceKind.Repeat:
+            if c.kind == repair.ChoiceKind.Repeat:
                 plan.count(c.node_id, c.min if (c.min and c.min > 0) else 1)
-            elif c.kind == shifty.ChoiceKind.Any:
+            elif c.kind == repair.ChoiceKind.Any:
                 plan.choose(c.node_id, 0)
         try:
             inst = rt.instantiate(plan)
@@ -1972,6 +1998,8 @@ class AlgebraicValidationContext:
     repair_config: Optional[RepairConfig] = None
 
     def __post_init__(self):
+        from shifty.experimental import repair
+
         shifty = require_shifty()
 
         self.shapes_graph = _without_redundant_point_inverse_axioms(self.shapes_graph)
@@ -1998,13 +2026,13 @@ class AlgebraicValidationContext:
             # its prefix declarations for any SHACL-SPARQL body inside it --
             # see _shifty_data_input.
             data_as_shapes = _shifty_data_input(self.data_graph)
-            self._session = shifty.RepairSession(data_as_shapes, self.data_graph)
+            self._session = repair.RepairSession(data_as_shapes, self.data_graph)
             self._algebra = shifty.validate_algebra(
                 data_as_shapes,
                 minimum_severity="violation",
             )
         else:
-            self._session = shifty.RepairSession(shapes_input, self.data_graph)
+            self._session = repair.RepairSession(shapes_input, self.data_graph)
             self._algebra = shifty.validate_algebra(
                 self.data_graph,
                 shapes_input,
@@ -2057,6 +2085,14 @@ class AlgebraicValidationContext:
     def session(self):
         """The underlying pyshifty repair session."""
         return self._session
+
+    @cached_property
+    def _engine_namespaces(self) -> NamespaceManager:
+        """The exact prefix bindings used for the engine's diagnostic paths."""
+        shapes = self._shapes_input
+        if shapes is None:
+            shapes = _shifty_shapes_input(self.data_graph)
+        return Graph().parse(data=shapes, format="turtle").namespace_manager
 
     @cached_property
     def evidence_session(self):
