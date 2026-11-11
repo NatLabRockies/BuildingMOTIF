@@ -28,7 +28,7 @@ Before inspecting the package environment:
 | Build a model with `Model.create`, templates, direct triples, and a durable exploration/build script | `references/building_models.md` |
 | Verify Brick terms and class shapes | `references/brick_vocabulary.md` |
 | Model 223P topology, properties, sensors, roles, domains, or media | `references/223p_vocabulary.md` |
-| Model WaTr equipment, processes, water media, constituents, or WaTr-on-223P patterns | `references/watr_vocabulary.md` |
+| Model or migrate WaTr equipment, processes, objectives, roles, regions, water media, or constituents; check release-specific WaTr-on-223P patterns | `references/watr_vocabulary.md` + `references/223p_vocabulary.md` |
 | Build from point lists, SCADA/BMS labels, BACnet objects, schedules, or source tables | `references/point_labels.md` + `references/building_models.md` + the target vocabulary reference |
 | Propose or apply soundness-gated repairs | `references/repair.md` + `references/evidence.md` |
 | Find evidence in point lists, submittals, schedules, BACnet exports, or other local documents | `references/evidence.md` |
@@ -132,4 +132,4 @@ diagnostics for inspection.
 - Documentation: <https://buildingmotif.readthedocs.io/>
 - Source, notebooks, and API documentation: <https://github.com/NatLabRockies/BuildingMOTIF>
 - 223P ontology: <https://open223.info/223p.ttl>
-- WaTr ontology: <https://watermetadata.org/water.ttl>
+- WaTr ontology: <https://watermetadata.org/watr.ttl> (release baseline and migrations in `references/watr_vocabulary.md`)

@@ -135,7 +135,7 @@ when the task requires a pinned version, offline operation, or direct vocabulary
 |---|---|
 | Brick nightly | <https://github.com/BrickSchema/Brick/releases/tag/nightly> |
 | 223P | <https://open223.info/223p.ttl> |
-| WaTr | <https://watermetadata.org/water.ttl> |
+| WaTr | <https://watermetadata.org/watr.ttl> (or a pinned release; see `watr_vocabulary.md`) |
 | QUDT | Canonical namespace IRIs such as <http://qudt.org/vocab/unit/> |
 
 Load a base ontology before a library whose templates depend upon its class templates.
