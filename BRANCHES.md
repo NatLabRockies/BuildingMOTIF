@@ -86,6 +86,7 @@ all surfaced in the `gtf-new-pyshifty` merge.
 | 49 | `90035b32` | `gtf-new-pyshifty` (native algebraic type narrowing) | `6392b7af` | 1 | [#399](https://github.com/NatLabRockies/BuildingMOTIF/pull/399) open |
 | 50 | `a5fd32a2` | `gtf-new-pyshifty` (pyshifty 0.4.4) | `57fec386` | 1 | [#399](https://github.com/NatLabRockies/BuildingMOTIF/pull/399) open |
 | 51 | `cd68d21d` | `gtf-buildingmotif-skill` (pyshifty 0.4.4 guidance) | `f06536af` | 1 | not opened |
+| 52 | `eba82c5c` | `gtf-new-pyshifty` (pyshifty 0.6.0a4 repair API and diagnostics) | `9b43fd42` | 1 | #399 branch; update local only |
 
 Merges 4 and 5 were made while the source-triples fix briefly lived on its own branch
 (`gtf-compile-source-triples`); that branch has since been folded into `gtf-new-pyshifty` by
@@ -95,7 +96,7 @@ either way. **All four feature branches are rooted at `develop`; none is stacked
 One commit remains only on this branch: `a60bf48f`. Its content is duplicated by `b757c342`
 on `gtf-new-pyshifty`, so nothing is lost if this branch is rebuilt.
 
-**As of 2026-09-02, the tips recorded through merge #51 are included in
+**As of 2026-11-11, the tips recorded through merge #52 are included in
 `gtf-buildingmotif`.** The two documentation conflicts in merge #45 were resolved by taking the
 reviewed `gtf-new-pyshifty` versions, so there is no integration-only content to carry back.
 Re-check with `git merge-base --is-ancestor` before assuming this still holds: any later feature
@@ -1251,6 +1252,25 @@ no binding-derived slot vocabulary. The direct binding assertions now guard the 
 engine contract. Focused regression coverage: **10 passed**, covering named and rejected
 class/cardinality values, nested obligations, amendment repairs, and the join guard.
 
+#### Local status (2026-11-11 — pyshifty 0.6.0a4, merge #52)
+
+The upgrade was committed on `gtf-new-pyshifty` first (`9b43fd42`), then merged into
+`gtf-buildingmotif` with `--no-ff` (`eba82c5c`). It pins `pyshifty==0.6.0a4`, moves
+repair imports to `shifty.experimental.repair`, and resolves prefixed diagnostic paths
+and qualifiers against the engine's input namespaces. Diagnostic-string assertions now
+expect the engine's prefixed rendering.
+
+The initial edits were uncommitted in the integration worktree. Only the upgrade patch
+was transferred to the feature branch, where `uv.lock` was regenerated against that
+branch's own dependency set. The merge was clean; regenerating the integration lockfile
+preserved its knowledge extra and OntoEnv constraint. All four merged upgrade files were
+verified byte-identical to the previously tested integration edits, so there are no
+integration-only code resolutions to carry back.
+
+Both commits are local and **not pushed**. `origin` was fetched before this work; both
+branches matched their remote tips before the new commits. The historical push records
+below do not include this upgrade. No PR status was checked or changed in this session.
+
 #### Push status (2026-09-02 — pyshifty 0.4.4)
 
 PyShifty 0.4.4, including its shipped `_shifty.pyi` native-extension stub, is pushed after
@@ -1338,6 +1358,27 @@ so xdist's additional worker fixture cannot suppress parametrization. Focused ve
 `tests/unit/dataclasses/test_template_generation.py` — **16 passed**.
 
 ## Verification status
+
+Current verification for merge #52 (2026-11-11, Python 3.12.11, PyPI pyshifty 0.6.0a4):
+
+- Integration tree: `pytest -n 8 tests/unit tests/library -q --tb=short` completed with
+  **808 passed, 1 skipped, 1 failed** in 24m57s. The sole failure was a diagnostic-string
+  assertion loaded before its expectation was updated to the new prefixed rendering.
+  After correction, the full algebraic-validation file passed (**35 passed**), and
+  `pytest -n 8 tests/unit tests/library --lf -q --tb=short` passed the remaining case
+  (**1 passed**). Thus all 809 non-skipped cases have passing results on the final source;
+  the complete 25-minute suite was not repeated after the assertion-only correction.
+- Integration tests: **20 passed** in 10m09s using a temporary copy of the tracked tree
+  to preserve existing notebook outputs. BACnet network tests were excluded by the
+  default marker configuration.
+- Feature branch: **35 passed** in its own locked environment with the `topquadrant`
+  extra. Its lock check also passes. This focused run does not claim a full standalone
+  feature-branch suite.
+- The merged upgrade files match the tested integration files byte-for-byte. Branch
+  relocation and merging introduced no source changes requiring another full run.
+  Black, isort, flake8, the changed module's mypy check, and `git diff --check` pass.
+
+The entries below are historical results and gaps at their recorded merge points.
 
 - **Not re-run after merge #30.** The 722-passed result below predates it. #30 only deletes an
   unreferenced module and a log file, so the risk is low, but the number is stale by one merge.
