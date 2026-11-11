@@ -11,6 +11,7 @@ import warnings
 import rdflib
 import shifty
 from rdflib import RDF, RDFS, Graph, Literal, Namespace
+from shifty.experimental import repair
 
 from buildingmotif import BuildingMOTIF
 from buildingmotif.dataclasses import (
@@ -263,9 +264,9 @@ def test_get_reasons_with_severity_wraps_pyshifty_reasons(bm: BuildingMOTIF):
     reason = reasons[BLDG["x"]][0]
     assert callable(reason.reason)
     assert reason.reason() == (
-        "<urn:bldg/x> at least 1 value(s) required along <http://ex/p>, found 0"
+        "<urn:bldg/x> at least 1 value(s) required along ex:p, found 0"
     )
-    assert reason.message == "at least 1 value(s) required along <http://ex/p>, found 0"
+    assert reason.message == "at least 1 value(s) required along ex:p, found 0"
 
 
 def test_class_failure_separates_validation_reason_from_repair_summary(
@@ -295,7 +296,7 @@ def test_class_failure_separates_validation_reason_from_repair_summary(
 
     assert witness.focus == BLDG["x"]
     assert witness.target_shape == EX.S
-    assert "must be an instance of <http://ex/Thing>" in witness.reason()
+    assert "must be an instance of ex:Thing" in witness.reason()
     assert "CountHigh" not in witness.reason()
     assert "max 0" not in witness.reason()
 
@@ -309,7 +310,7 @@ def test_class_failure_separates_validation_reason_from_repair_summary(
 
     reason = witness.validation_reasons[0]
     assert reason.target_shape == EX.S
-    assert reason.path == "<http://ex/p>"
+    assert reason.path == "ex:p"
     assert reason.value == "<urn:bldg/wrong_type>"
 
     # Native algebraic provenance is available at two levels: the witness
@@ -322,7 +323,7 @@ def test_class_failure_separates_validation_reason_from_repair_summary(
     assert reason.constraint is reason.source_constraint
     assert reason.constraint.id == reason.constraint_id
     assert reason.constraint.kind == reason.constraint_kind
-    assert "<http://ex/Thing>" in reason.constraint.definition
+    assert "ex:Thing" in reason.constraint.definition
     assert reason.statement_id == witness.statement_id
     assert reason.constraint_id != witness.constraint_id
     assert witness.source_constraints == (reason.constraint,)
@@ -342,7 +343,7 @@ def test_class_failure_separates_validation_reason_from_repair_summary(
     assert witness.violation.constraint_id == witness.constraint_id
     assert witness.selector is not None
     assert witness.selector.kind == shifty.TargetKind.Node
-    assert witness.target == "node(<urn:bldg/x>)"
+    assert witness.target == "node(bldg:x)"
     assert witness.graph is ctx.data_graph
     assert witness.shapes_graph is ctx.shapes_graph
 
@@ -833,14 +834,12 @@ def test_relevance_filter_keeps_superclass_templates_for_reuse(bm: BuildingMOTIF
         [], shapes, data, model, libraries=[lib]
     )
     witness = ctx.witnesses[0]
-    import shifty  # local, mirrors engine usage
-
     rt = witness.repair_tree
-    plan = shifty.RepairPlan()
+    plan = repair.RepairPlan()
     for choice in rt.choices():
-        if choice.kind == shifty.ChoiceKind.Repeat:
+        if choice.kind == repair.ChoiceKind.Repeat:
             plan.count(choice.node_id, choice.min if choice.min else 1)
-        elif choice.kind == shifty.ChoiceKind.Any:
+        elif choice.kind == repair.ChoiceKind.Any:
             plan.choose(choice.node_id, 0)
     open_holes = list(rt.instantiate(plan).open_holes)
 
