@@ -13,7 +13,7 @@ import shifty
 from rdflib import RDF, RDFS, Graph, Literal, Namespace
 from shifty.experimental import repair
 
-from buildingmotif import BuildingMOTIF
+from buildingmotif import BuildingMOTIF, prepare
 from buildingmotif.dataclasses import (
     AlgebraicValidationContext,
     Library,
@@ -45,6 +45,19 @@ def _mincount_class_shapes() -> Graph:
         """,
         format="turtle",
     )
+
+
+def test_prepared_template_repair(bm: BuildingMOTIF):
+    lib = Library.create("repairlib")
+    _thing_template(lib)
+    data = Graph().add((BLDG.x, RDF.type, BLDG.Foo))
+    prepared = prepare(shapes=_mincount_class_shapes())
+    context = prepared.validate(data, repair_libraries=[lib])
+    proposals = context.witnesses[0].proposals()
+    template = next(p for p in proposals if p.origin.startswith("template:"))
+    assert template.is_progress and template.is_sound
+    assert prepared.validate(template.apply()).conforms
+    assert not prepared.validate(data).conforms
 
 
 def test_template_mint_beats_naive_shifty_candidate(bm: BuildingMOTIF):

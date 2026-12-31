@@ -100,8 +100,8 @@ class ValidationResult(Protocol):
         ...
 
     @property
-    def model(self) -> "Model":
-        """The model that was validated."""
+    def model(self) -> Optional["Model"]:
+        """The source model, or None for a standalone graph."""
         ...
 
     @property

@@ -59,6 +59,7 @@ from buildingmotif.utils import copy_graph, replace_nodes
 
 if TYPE_CHECKING:
     from buildingmotif.dataclasses import Library, Model, ShapeCollection, Template
+    from buildingmotif.prepared import PreparedValidation
 
 logger = logging.getLogger(__name__)
 
@@ -1986,7 +1987,7 @@ class AlgebraicValidationContext:
     shape_collections: List["ShapeCollection"]
     shapes_graph: Graph
     data_graph: Graph
-    model: "Model"
+    model: Optional["Model"]
     # Candidate libraries for template-guided repair. Defaults to *empty*, not
     # to the model's libraries: template guidance is opt-in via the
     # `repair_libraries` argument of `Model.validate` / `CompiledModel.validate`.
@@ -1997,8 +1998,15 @@ class AlgebraicValidationContext:
     # search budgets for the repair engine (default: RepairConfig())
     repair_config: Optional[RepairConfig] = None
 
+    _prepared: Optional["PreparedValidation"] = field(default=None, repr=False)
+
     def __post_init__(self):
-        from shifty.experimental import repair
+        if self._prepared is not None:
+            self._shapes_input = self._prepared._input
+            self._algebra = self._prepared._validator.validate_algebra(
+                self.data_graph, minimum_severity="violation"
+            )
+            return
 
         shifty = require_shifty()
 
@@ -2026,20 +2034,20 @@ class AlgebraicValidationContext:
             # its prefix declarations for any SHACL-SPARQL body inside it --
             # see _shifty_data_input.
             data_as_shapes = _shifty_data_input(self.data_graph)
-            self._session = repair.RepairSession(data_as_shapes, self.data_graph)
             self._algebra = shifty.validate_algebra(
                 data_as_shapes,
                 minimum_severity="violation",
             )
         else:
-            self._session = repair.RepairSession(shapes_input, self.data_graph)
             self._algebra = shifty.validate_algebra(
                 self.data_graph,
                 shapes_input,
                 minimum_severity="violation",
             )
-        # ontology used by the monomorphism search (class hierarchy lives here)
-        self._ontology = self.shapes_graph + self.data_graph
+
+    @cached_property
+    def engine(self) -> TemplateGuidedRepair:
+        """Load template guidance and the matching ontology only for proposals."""
         templates: List["Template"] = []
         for lib in self.libraries:
             try:
@@ -2052,11 +2060,11 @@ class AlgebraicValidationContext:
                     exc_info=True,
                 )
                 continue
-        self.engine = TemplateGuidedRepair(
-            self._session,
+        return TemplateGuidedRepair(
+            self.session,
             templates,
             self.data_graph,
-            self._ontology,
+            self.data_graph + self.shapes_graph,
             config=self.repair_config,
         )
 
@@ -2081,10 +2089,15 @@ class AlgebraicValidationContext:
             repair_config,
         )
 
-    @property
+    @cached_property
     def session(self):
-        """The underlying pyshifty repair session."""
-        return self._session
+        """Construct a repair session only when this result needs witnesses."""
+        from shifty.experimental import repair
+
+        shapes = self._shapes_input
+        if shapes is None:
+            shapes = _shifty_data_input(self.data_graph)
+        return repair.RepairSession(shapes, self.data_graph)
 
     @cached_property
     def _engine_namespaces(self) -> NamespaceManager:
@@ -2254,7 +2267,11 @@ class AlgebraicValidationContext:
         # `_shapes_input` is already None for an empty shapes graph -- see
         # __post_init__ for why that case must omit the argument rather than
         # pass an empty graph.
-        if self._shapes_input is None:
+        if self._prepared is not None:
+            _, report_graph, _ = self._prepared._validator.validate(
+                self.data_graph, minimum_severity="violation"
+            )
+        elif self._shapes_input is None:
             _, report_graph, _ = shifty.validate(
                 _shifty_data_input(self.data_graph),
                 minimum_severity="violation",
@@ -2349,7 +2366,7 @@ class AlgebraicValidationContext:
         """The violation horizon: one :class:`RepairWitness` per failing
         ``(focus, statement)``. Empty iff the graph conforms."""
         out: List[RepairWitness] = []
-        raw_witnesses = self._session.witnesses()
+        raw_witnesses = self.session.witnesses()
         for w in raw_witnesses:
             focus = _focus_to_node(w.focus)
             violation, alignment = self._violation_for(w)
