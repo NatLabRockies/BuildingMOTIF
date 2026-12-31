@@ -47,7 +47,7 @@ an ancestor uv workspace, address its interpreter explicitly, and verify it imme
 scratch_dir="$(mktemp -d)"
 uv venv --python 3.12 "$scratch_dir/.venv"
 uv pip install --python "$scratch_dir/.venv/bin/python" \
-  "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@gtf-buildingmotif"
+  "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@v2-develop"
 "$scratch_dir/.venv/bin/python" -c \
   "import buildingmotif, sys; print(sys.executable); print(buildingmotif.__file__)"
 ```
@@ -64,17 +64,17 @@ branch for current work, or pin a commit SHA for reproducibility:
 
 ```bash
 # Project dependency
-uv add "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@gtf-buildingmotif"
+uv add "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@v2-develop"
 
 # Include the optional Java-backed TopQuadrant engine
-uv add "buildingmotif[topquadrant] @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@gtf-buildingmotif"
+uv add "buildingmotif[topquadrant] @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@v2-develop"
 
 # Existing virtual environment
 uv pip install \
-  "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@gtf-buildingmotif"
+  "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@v2-develop"
 ```
 
-`pyshifty` 0.4.4 is a required dependency on this branch and is the default validation
+`pyshifty` 0.7.0 is a required dependency on this branch and is the default validation
 engine. Pin `@<commit-sha>` instead of the branch name in CI or shared requirements.
 
 ## Manage database lifecycle
