@@ -134,12 +134,14 @@ def _resolved_shape_graph(
     """
     if resolved_shapes is not None:
         return resolved_shapes
-    graph = Graph()
-    for shape_collection in shape_collections:
-        graph += shape_collection.resolve_imports(
-            error_on_missing_imports=error_on_missing_imports
-        ).graph
-    return graph
+    from buildingmotif.utils import combine_graphs
+
+    return combine_graphs(
+        *(
+            sc.resolve_imports(error_on_missing_imports=error_on_missing_imports).graph
+            for sc in shape_collections
+        )
+    )
 
 
 def _has_sparql_bodies(graph: Graph) -> bool:
@@ -212,11 +214,9 @@ class ShaclBackend:
     def compile_model_graph(
         self, model_graph: Graph, shape_collections: List["ShapeCollection"]
     ) -> Graph:
-        from buildingmotif.utils import copy_graph, skolemize_shapes
+        from buildingmotif.utils import combine_graphs, copy_graph, skolemize_shapes
 
-        shape_graph = Graph()
-        for shape_collection in shape_collections:
-            shape_graph += shape_collection.graph
+        shape_graph = combine_graphs(*(sc.graph for sc in shape_collections))
 
         compiled_graph = copy_graph(model_graph).skolemize()
         # keep the source triples: some engines return only what they inferred
@@ -382,11 +382,9 @@ class PyshiftyBackend(ShaclBackend):
         # natively (it does its own internal handling), and skolemizing would
         # change the terms it reports in witnesses -- so the graphs handed to
         # shifty must keep their original blank nodes.
-        from buildingmotif.utils import copy_graph
+        from buildingmotif.utils import combine_graphs, copy_graph
 
-        shape_graph = Graph()
-        for shape_collection in shape_collections:
-            shape_graph += shape_collection.graph
+        shape_graph = combine_graphs(*(sc.graph for sc in shape_collections))
 
         # keep the source triples: shifty returns only the inferred closure
         source_graph = copy_graph(model_graph)

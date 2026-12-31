@@ -64,7 +64,7 @@ class CompiledModel:
         self.shape_collections = shape_collections
         self.manifest = manifest
         self.shacl_engine = (
-            self.model._bm.shacl_engine
+            self.model._default_engine
             # "default" is the legacy spelling of "inherit from the singleton"
             if (shacl_engine is None or shacl_engine == "default")
             else normalize_shacl_engine(shacl_engine)

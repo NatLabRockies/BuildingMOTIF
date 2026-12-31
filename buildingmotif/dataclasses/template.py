@@ -62,11 +62,12 @@ class IncompleteTemplateError(ValueError):
 class Template:
     """This class mirrors :py:class`database.tables.DBTemplate`."""
 
-    _id: int
+    _id: Optional[int]
     _name: str
     body: rdflib.Graph = field(compare=False)
     optional_args: List[str]
-    _bm: "BuildingMOTIF" = field(compare=False)
+    _bm: Optional["BuildingMOTIF"] = field(compare=False)
+    _library: Optional["Library"] = field(default=None, compare=False, repr=False)
 
     @classmethod
     def load(cls, id: int) -> "Template":
@@ -101,6 +102,7 @@ class Template:
             body=copy_graph(self.body, preserve_blank_nodes=False),
             optional_args=self.optional_args[:],
             _bm=self._bm,
+            _library=self._library,
         )
 
     @property
@@ -117,6 +119,9 @@ class Template:
 
     @name.setter
     def name(self, new_name: str) -> None:
+        if self._bm is None:
+            raise ValueError("An in-memory template has a fixed name")
+        assert self._id is not None
         self._bm.table_connection.update_db_template_name(self._id, new_name)
         self._name = new_name
 
@@ -126,6 +131,9 @@ class Template:
         :return: a tuple of dependencies
         :rtype: Tuple
         """
+        if self._bm is None:
+            return ()
+        assert self._id is not None
         return tuple(
             [
                 Dependency.load(dep.id)
@@ -255,6 +263,8 @@ class Template:
         :param args: maps the *dependency's* parameter names to this template's
         :type args: Dict[str, str]
         """
+        if self._bm is None:
+            raise ValueError("Template dependencies require a stored library")
         self._bm.table_connection.add_template_dependency_preliminary(
             self.id, dependency_library, dependency_template, args
         )
@@ -268,6 +278,8 @@ class Template:
         It is recommended to call this after *all* templates in a library have been
         loaded in to the DB, else this might falsely raise an error.
         """
+        if self._bm is None:
+            return
         for dep in self._bm.table_connection.get_db_template_dependencies(self.id):
             self._bm.table_connection.check_template_dependency_relationship(dep)
 
@@ -277,6 +289,8 @@ class Template:
         :param dependency: dependency to remove
         :type dependency: Template
         """
+        if self._bm is None:
+            raise ValueError("Template dependencies require a stored library")
         self._bm.table_connection.delete_template_dependency(self.id, dependency.id)
 
     @property
@@ -838,6 +852,9 @@ class Template:
         """
         from buildingmotif.dataclasses.library import Library
 
+        if self._library is not None:
+            return self._library
+        assert self._bm is not None
         return Library.load(
             self._bm.table_connection.get_library_defining_db_template(self.id).id
         )
@@ -854,6 +871,8 @@ class Template:
         """
         from buildingmotif.dataclasses.library import Library
 
+        if self._library is not None:
+            return [self._library]
         libs = {self.defining_library.id}
         for dep in self.get_dependencies():
             if dep.template is None:

@@ -1,5 +1,6 @@
 """Reusable pyshifty validation for a fixed library or shapes snapshot."""
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Optional
 
 from rdflib import Graph
@@ -10,11 +11,34 @@ from buildingmotif.dataclasses.algebraic_validation import (
     RepairConfig,
     _without_redundant_point_inverse_axioms,
 )
-from buildingmotif.shacl import _shifty_shapes_input, require_shifty
+from buildingmotif.shacl import _has_sparql_bodies, _shifty_shapes_input, require_shifty
 from buildingmotif.utils import copy_graph
 
 if TYPE_CHECKING:
     from buildingmotif.dataclasses import Library, Manifest
+
+
+@dataclass(frozen=True)
+class InferenceResult:
+    """An assertion snapshot and only the additional facts entailed by it."""
+
+    asserted: Graph
+    inferred: Graph
+
+    @property
+    def closure(self) -> Graph:
+        """A fresh union of asserted and inferred data, without the shapes."""
+        return self.asserted + self.inferred
+
+
+def _infer(graph: Graph, rules: Optional[bytes]) -> InferenceResult:
+    """Preserve blank node identity by deriving into a private copy."""
+    asserted = copy_graph(graph)
+    closure = copy_graph(asserted)
+    if rules is None and _has_sparql_bodies(asserted):
+        rules = _shifty_shapes_input(asserted)
+    require_shifty().infer(closure, rules, in_place=True)
+    return InferenceResult(asserted, closure - asserted)
 
 
 class PreparedValidation:
@@ -31,6 +55,18 @@ class PreparedValidation:
         self._shapes = ReadOnlyGraphAggregate([snapshot])
         self._input = _shifty_shapes_input(snapshot)
         self._validator = require_shifty().PreparedValidator(self._input)
+        # Validation suppresses redundant Brick inverse axioms so an inferred
+        # isPointOf cannot break a hasPoint template. Explicit inference must
+        # still see those axioms. Keep the original rules for that case.
+        self._rules = (
+            self._input
+            if len(snapshot) == len(shapes)
+            else _shifty_shapes_input(shapes)
+        )
+
+    def infer(self, graph: Graph) -> InferenceResult:
+        """Apply the snapshot's SHACL rules without validation or repair."""
+        return _infer(graph, self._rules)
 
     def validate(
         self,

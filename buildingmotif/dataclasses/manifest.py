@@ -27,6 +27,7 @@ from buildingmotif.database.errors import LibraryNotFound
 from buildingmotif.dataclasses.library import Library
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
 from buildingmotif.ontology_environment import OntologyImportsNotFound
+from buildingmotif.utils import combine_graphs
 
 if TYPE_CHECKING:
     from buildingmotif.dataclasses.model import Model
@@ -164,10 +165,13 @@ class Manifest:
 
     _model: "Model"
     _shape_collection: ShapeCollection = field(compare=False)
+    _local: dict[str, Library] = field(default_factory=dict, compare=False, repr=False)
 
     @classmethod
     def for_model(cls, model: "Model") -> "Manifest":
         """The manifest of ``model``. Prefer :py:attr:`Model.manifest`."""
+        if model._manifest_id is None:
+            return model._local_manifest
         return cls(model, ShapeCollection.load(model._manifest_id))
 
     @property
@@ -279,6 +283,9 @@ class Manifest:
             the import without resolving it; no expansion happens either, since
             nothing was loaded to read imports from.
         :type resolve: bool
+        In memory, supply imported libraries explicitly. No network or store
+        lookup takes place and import_depth only applies to stored libraries.
+
         :param import_depth: how far to follow each library's ``owl:imports``,
             with OntoEnv's own meaning: ``-1`` (default) for the full closure,
             ``0`` for the named libraries alone, ``1`` for them and what they
@@ -288,12 +295,32 @@ class Manifest:
             nowhere
         :raises TypeError: if handed something that is not a library or a name
         """
+        items = _flatten(libraries)
+        # Detached manifests have no catalog. Register the whole batch first
+        # so name references can precede their definitions.
+        local = self._local.copy()
+        for item in items:
+            if not isinstance(item, Library):
+                continue
+            if item._bm is not self._model._bm:
+                raise ValueError(
+                    "Model and library must use the same store or both be in memory"
+                )
+            if item._bm is None and local.setdefault(item.name, item) is not item:
+                raise ValueError(f"Duplicate library: {item.name}")
+        if self._model._bm is None and resolve:
+            for item in items:
+                if _name_of(item) not in local:
+                    raise ManifestLibraryNotFound(
+                        _name_of(item), "Supply the local library object."
+                    )
+        self._local = local
         graph = self._shape_collection.graph
         self._ensure_declared()
-        for item in _flatten(libraries):
+        for item in items:
             name = _name_of(item)
             names = [name]
-            if resolve:
+            if resolve and self._model._bm is not None:
                 self._resolve_one(name)
                 names = self._expand(name, import_depth)
             for member in names:
@@ -322,6 +349,7 @@ class Manifest:
     def clear(self) -> None:
         """Remove every library from this manifest, keeping its declaration."""
         graph = self._shape_collection.graph
+        self._local.clear()
         for triple in list(graph.triples((None, OWL.imports, None))):
             graph.remove(triple)
 
@@ -399,11 +427,8 @@ class Manifest:
         :return: the shapes graph
         :rtype: Graph
         """
-        graph = Graph()
-        for shape_collection in self.shape_collections(
-            error_on_missing=error_on_missing
-        ):
-            graph += shape_collection.graph
+        collections = self.shape_collections(error_on_missing=error_on_missing)
+        graph = combine_graphs(*(sc.graph for sc in collections))
         if not len(graph):
             return graph
 
@@ -412,7 +437,13 @@ class Manifest:
         # unaccounted for? Expansion at add() time means the answer is normally
         # no -- this catches a library reloaded with new imports since, or one
         # added with import_depth=0.
-        missing = self._model._bm.ontology_environment.missing_imports(graph)
+        if self._model._bm is None:
+            known = set(self.imports) | set(graph.subjects(RDF.type, OWL.Ontology))
+            missing = {
+                str(iri) for iri in graph.objects(None, OWL.imports) if iri not in known
+            }
+        else:
+            missing = set(self._model._bm.ontology_environment.missing_imports(graph))
         if missing:
             if error_on_missing:
                 raise OntologyImportsNotFound(missing)
@@ -436,6 +467,7 @@ class Manifest:
         if import_depth == 0:
             return [name]
 
+        assert self._model._bm is not None
         env = self._model._bm.ontology_environment
         if env.knows(name):
             candidates = env.closure_names(name, recursion_depth=import_depth)
@@ -493,6 +525,7 @@ class Manifest:
     def _remove_names(self, names: Iterable[str]) -> None:
         graph = self._shape_collection.graph
         for name in names:
+            self._local.pop(name, None)
             graph.remove((None, OWL.imports, library_iri(name)))
 
     def _resolve_one(self, name: str) -> Library:
@@ -504,6 +537,12 @@ class Manifest:
         makes ``manifest.add("https://brickschema.org/schema/1.4/Brick")`` work
         on a machine that has never seen Brick.
         """
+        if self._model._bm is None:
+            if name not in self._local:
+                raise ManifestLibraryNotFound(
+                    name, "Add the in-memory library object first."
+                )
+            return self._local[name]
         try:
             return Library.by_name(name)
         except LibraryNotFound:

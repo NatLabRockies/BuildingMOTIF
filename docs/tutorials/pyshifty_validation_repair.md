@@ -42,3 +42,63 @@ check its factual claims against the available evidence.
 
 See the [model repair notebook](https://github.com/NatLabRockies/BuildingMOTIF/blob/v2-develop/notebooks/Existing-model-repair-with-pyshifty.ipynb)
 for a longer walkthrough.
+
+## Work without a store
+
+Use `in_memory=True` on `Model.create`, `Model.from_graph` or `Model.from_file`
+to keep the model independent of any open database. The default still uses
+the active store. An in-memory library copies a local RDF graph. Supply its
+imports as additional library objects in the same manifest. Detached
+manifests never fetch imports or look up a stored library by name.
+Missing imports raise by default. If you deliberately want partial results,
+`model.infer(error_on_missing_imports=False)` logs unresolved imports and
+runs the available rules. For an already resolved RDF graph, use
+`prepare(shapes=graph)` to use exactly the supplied shapes without
+reconstructing the import catalog.
+
+```python
+from rdflib import Graph, Namespace, RDF
+from buildingmotif.dataclasses import Library, Model
+from buildingmotif.namespaces import PARAM
+
+plant = Namespace("urn:plant:")
+rules = Graph().parse(
+    data="""
+    @prefix ex: <urn:plant:> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    ex:PumpShape a sh:NodeShape ; sh:targetClass ex:Pump ;
+        sh:rule [ a sh:TripleRule ; sh:subject sh:this ;
+                  sh:predicate rdf:type ; sh:object ex:Device ] .
+    """,
+    format="turtle",
+)
+library = Library.in_memory("equipment", rules)
+pump = library.create_template("pump", Graph().add((PARAM.name, RDF.type, plant.Pump)))
+model = Model.create(uri=plant.model, in_memory=True)
+model.manifest.add(library)
+model.add_graph(pump.substitute({"name": plant.P1}).to_graph())
+
+facts = model.infer()
+assert (plant.P1, RDF.type, plant.Pump) in facts.asserted
+assert (plant.P1, RDF.type, plant.Device) in facts.inferred
+assert (plant.P1, RDF.type, plant.Device) not in model.graph
+assert model.validate().conforms
+```
+
+Both `model.infer()` and `checks.infer(model.graph)` run pyshifty rules.
+The latter reuses the shapes snapshot selected when preparing the checks.
+The result contains the original assertions, newly inferred triples and
+their union (`facts.closure`). Each call takes a fresh snapshot. Removing
+a supporting assertion can therefore retract a derived fact on the next
+call. Export `model.graph` to retain the assertions alone.
+
+This first in-memory path supports independent template definitions and
+substitution. Use a stored library for dependency resolution and automatic
+template inference. To retain a detached model across sessions, serialize
+its graph and keep its library sources separately.
+
+Explicit inference keeps Brick inverse axioms. A rule can therefore derive
+`brick:isPointOf` from an asserted `brick:hasPoint`. Validation retains its
+existing normalization for point templates. Validate the assertions directly
+to avoid promoting inferred relationships into asserted data.

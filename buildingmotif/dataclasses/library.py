@@ -14,14 +14,14 @@ from rdflib.plugins.parsers.notation3 import BadSyntax
 from rdflib.util import guess_format
 
 from buildingmotif import get_building_motif
-from buildingmotif.database.errors import LibraryNotFound
+from buildingmotif.database.errors import LibraryNotFound, TemplateNotFound
 from buildingmotif.database.tables import DBLibrary, DBTemplate
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
 from buildingmotif.dataclasses.template import Template
 from buildingmotif.namespaces import bind_prefixes
 from buildingmotif.schemas import validate_libraries_yaml
 from buildingmotif.template_compilation import compile_template_spec
-from buildingmotif.utils import get_ontology_files, shacl_inference
+from buildingmotif.utils import copy_graph, get_ontology_files, shacl_inference
 
 if TYPE_CHECKING:
     from buildingmotif import BuildingMOTIF
@@ -29,11 +29,24 @@ if TYPE_CHECKING:
 
 @dataclass
 class Library:
-    """This class mirrors :py:class:`database.tables.DBLibrary`."""
+    """A named collection of shapes and templates, optionally stored."""
 
-    _id: int
+    _id: Optional[int]
     _name: str
-    _bm: "BuildingMOTIF" = field(compare=False)
+    _bm: Optional["BuildingMOTIF"] = field(compare=False)
+    _shapes: Optional[ShapeCollection] = field(default=None, compare=False, repr=False)
+    _templates: Dict[str, Template] = field(
+        default_factory=dict, compare=False, repr=False
+    )
+
+    @classmethod
+    def in_memory(cls, name: str, shapes: Optional[rdflib.Graph] = None) -> "Library":
+        """Copy local shapes into an independent library without resolving imports.
+
+        Add imported libraries to the same model's manifest explicitly.
+        """
+        graph = copy_graph(shapes) if shapes is not None else rdflib.Graph()
+        return cls(None, str(name), None, ShapeCollection(None, graph, None))
 
     @classmethod
     def create(cls, name: str, overwrite: Optional[bool] = True) -> "Library":
@@ -686,14 +699,8 @@ class Library:
                 raise e
 
     @property
-    def id(self) -> int:
-        """The library's database id.
-
-        Never None: ``_id`` is a required field and every constructor takes it
-        from a flushed row. It was annotated ``Optional[int]``, which forced
-        callers passing it straight back to :py:meth:`by_id` to placate the
-        type checker.
-        """
+    def id(self) -> Optional[int]:
+        """Database id, or None for an in-memory library."""
         return self._id
 
     @id.setter
@@ -706,6 +713,9 @@ class Library:
 
     @name.setter
     def name(self, new_name: str):
+        if self._bm is None:
+            raise ValueError("An in-memory library has a fixed name")
+        assert self._id is not None
         self._bm.table_connection.update_db_library_name(self._id, new_name)
         self._name = new_name
 
@@ -739,6 +749,22 @@ class Library:
         :return: created template
         :rtype: Template
         """
+        if self._bm is None:
+            if dependencies:
+                raise ValueError("Template dependencies require a stored library")
+            if name in self._templates:
+                raise ValueError(f"Duplicate template: {name}")
+            template = Template(
+                _id=None,
+                _name=name,
+                body=copy_graph(body) if body is not None else rdflib.Graph(),
+                optional_args=list(optional_args or []),
+                _bm=None,
+                _library=self,
+            )
+            self._templates[name] = template
+            return template
+        assert self._id is not None
         db_template = self._bm.table_connection.create_db_template(name, self._id)
         body = self._bm.graph_connection.create_graph(
             db_template.body_id, body if body else rdflib.Graph()
@@ -781,6 +807,9 @@ class Library:
         :return: list of templates
         :rtype: List[Template]
         """
+        if self._bm is None:
+            return list(self._templates.values())
+        assert self._id is not None
         db_library = self._bm.table_connection.get_db_library(self._id)
         templates: List[DBTemplate] = db_library.templates
         return [Template.load(t.id) for t in templates]
@@ -791,6 +820,9 @@ class Library:
         :return: library's shape collection
         :rtype: ShapeCollection
         """
+        if self._shapes is not None:
+            return self._shapes
+        assert self._bm is not None and self._id is not None
         # TODO: we should save the libraries shape_collection to a class attr on load/create. That
         # way we wont need an additional db query each time we call this function.
         db_library = self._bm.table_connection.get_db_library(self._id)
@@ -806,6 +838,11 @@ class Library:
         :return: template
         :rtype: Template
         """
+        if self._bm is None:
+            if name not in self._templates:
+                raise TemplateNotFound(name=name)
+            return self._templates[name]
+        assert self._id is not None
         dbt = self._bm.table_connection.get_db_template_by_name(name, self._id)
         return Template.load(dbt.id)
 

@@ -23,7 +23,8 @@ Run the cases on independent graphs through the existing API first. Then use the
 
 - [x] **0. Establish the baseline.** The original focused suite passed at `76c6514c`. The v2 lock selects pyshifty 0.7.0 and OntoEnv 0.7.0. The [offline fixture](tests/unit/dataclasses/test_device_validation.py) checks the public paths, inference, and reopening a local catalog and graph store with an imported ontology.
 - [x] **1a. Reuse preparation.** [prepare](buildingmotif/prepared.py) accepts a shapes graph or manifest. It validates independent graphs without eager repair sessions. The prepared result supports template-guided proposals.
-- [ ] **1b. Finish separating reasoning from storage.** Let Model and Library work in memory without a store. Expose separate assertion and inference views, then check parity across Brick, 223P and WaTr and measure warm validation and explanation costs independently.
+- [x] **1b. Separate reasoning from storage.** [In-memory models and libraries](docs/tutorials/pyshifty_validation_repair.md#work-without-a-store) support validation, independent templates and inference. Stored models keep the existing default. Both paths can inspect asserted and derived facts separately. See [offline tests](tests/unit/dataclasses/test_in_memory.py).
+- [ ] **1b follow-up.** Automate cross-vocabulary comparisons on pinned Brick, 223P and WaTr closures. Keep import metadata with the fixtures so an unresolved import can be distinguished from a flattened ontology. Track cold preparation, inference, warm validation and explanation costs separately.
 - [ ] **2. Explore changes.** Add `Model.fork()`, `Model.diff(other)`, `Patch.apply(model)` and `model.analyze().evaluate(patch)`. Use RDFLib copies and full validation first. Verify sibling isolation, round-trip diffs, deletion of support for inferred facts and zero persistent writes. Evaluate manual changes and [repair proposals](buildingmotif/dataclasses/algebraic_validation.py) with the same code.
 - [ ] **3. Separate storage.** Preserve constructors and template library formats. Allow detached models and resolved templates. Make durable writes explicit, document migration from implicit saves, and test two independent stores. Preserve partial bindings, matching, dependency expansion and repair.
 - [ ] **4. Expose vocabulary and evidence.** Provide public term lookup and source coordinates. Reuse optional knowledge adapters. Keep graph-only operations available without retrieval services.
@@ -37,7 +38,7 @@ From the v2 worktree, establish the existing test baseline before changing the l
 git status -sb
 git rev-parse HEAD
 uv sync --locked --python 3.12
-uv run --locked pytest -q tests/unit/dataclasses/test_{device_validation,manifest,algebraic_validation,repair_proposal_session,template_substitute,template_parameters,validation_result}.py
+uv run --locked pytest -q tests/unit/dataclasses/test_{in_memory,device_validation,manifest,algebraic_validation,repair_proposal_session,template_substitute,template_parameters,validation_result}.py
 ~~~
 
 Use Bash for brace expansion. These tests cover the starting point. Before adopting a new engine pair, check the [CI matrix](.github/workflows/ci.yml) and compare equivalent outputs and inference settings. A faster run that omits reasoning work does not establish parity.

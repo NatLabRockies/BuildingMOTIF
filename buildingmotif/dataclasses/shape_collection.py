@@ -41,9 +41,9 @@ ontology = rdflib.Graph().parse(ONTOLOGY_FILE)
 class ShapeCollection:
     """This class mirrors :py:class:`database.tables.DBShapeCollection`."""
 
-    _id: int
+    _id: Optional[int]
     graph: rdflib.Graph = field(compare=False)
-    _bm: "BuildingMOTIF" = field(compare=False)
+    _bm: Optional["BuildingMOTIF"] = field(compare=False)
 
     @classmethod
     def create(cls) -> "ShapeCollection":
@@ -120,6 +120,10 @@ class ShapeCollection:
         :param graph: the new contents of the ShapeCollection
         :type graph: rdflib.Graph
         """
+        if self._bm is None:
+            self.graph = copy_graph(graph)
+            return
+        assert self._id is not None
         new_id, view = self._bm.graph_connection.replace_graph_contents(graph)
         self._bm.table_connection.update_db_shape_collection_graph_id(self._id, new_id)
         self.graph = view
@@ -158,7 +162,16 @@ class ShapeCollection:
         :return: a new ShapeCollection with the types resolved
         :rtype: ShapeCollection
         """
-        bm = get_building_motif()
+        if self._bm is None:
+            missing = {
+                str(iri)
+                for iri in self.graph.objects(None, OWL.imports)
+                if (iri, RDF.type, OWL.Ontology) not in self.graph
+            }
+            if recursive_limit and missing and error_on_missing_imports:
+                raise OntologyImportsNotFound(missing)
+            return ShapeCollection(None, copy_graph(self.graph), None)
+        bm = self._bm
         if recursive_limit == 0:
             resolved = copy_graph(self.graph)
         else:
@@ -225,7 +238,9 @@ class ShapeCollection:
         :param library: The library to add inferred templates to
         :type library: Library
         """
-        bm = get_building_motif()
+        bm = self._bm
+        if bm is None:
+            raise ValueError("Template inference requires a stored shape collection")
         logger = logging.getLogger(__name__)
         imports_closure = copy_graph(self.graph)
         try:

@@ -143,6 +143,10 @@ def combine_graphs(*graphs: Graph) -> Graph:
     """
     newg = Graph()
     for graph in graphs:
+        # RDFLib's += copies triples only. Embedded SPARQL rules also need
+        # the source prefixes when the merged graph is serialized.
+        for prefix, namespace in graph.namespaces():
+            newg.bind(prefix, namespace, override=False)
         newg += graph
     return newg
 

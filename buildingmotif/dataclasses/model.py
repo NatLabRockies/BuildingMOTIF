@@ -10,8 +10,8 @@ import rfc3987
 from buildingmotif import get_building_motif
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
 from buildingmotif.dataclasses.validation_result import ValidationResult
-from buildingmotif.shacl import get_shacl_backend
-from buildingmotif.utils import Triple
+from buildingmotif.shacl import DEFAULT_SHACL_ENGINE, get_shacl_backend
+from buildingmotif.utils import Triple, copy_graph
 
 if TYPE_CHECKING:
     from buildingmotif import BuildingMOTIF
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from buildingmotif.dataclasses.compiled_model import CompiledModel
     from buildingmotif.dataclasses.library import Library
     from buildingmotif.dataclasses.manifest import LibraryRef, Manifest
+    from buildingmotif.prepared import InferenceResult
 
 
 def _validate_uri(uri: str):
@@ -31,14 +32,14 @@ def _validate_uri(uri: str):
 
 @dataclass
 class Model:
-    """This class mirrors :py:class:`database.tables.DBModel`."""
+    """A set of assertions and its manifest, optionally backed by a store."""
 
-    _id: int
+    _id: Optional[int]
     _name: str
     _description: str
     _graph: rdflib.Graph = field(compare=False)
-    _bm: "BuildingMOTIF" = field(compare=False)
-    _manifest_id: int
+    _bm: Optional["BuildingMOTIF"] = field(compare=False)
+    _manifest_id: Optional[int]
 
     @classmethod
     def create(
@@ -47,6 +48,7 @@ class Model:
         description: str = "",
         *,
         name: Optional[str] = None,
+        in_memory: bool = False,
     ) -> "Model":
         """Create a new model.
 
@@ -55,6 +57,7 @@ class Model:
             so it must be a syntactically valid URI -- typically an
             ``rdflib.Namespace`` such as ``Namespace("urn:bldg/")``.
         :type uri: str
+        :param in_memory: create independent graphs without accessing a store
         :param description: new model description
         :type description: str
         :param name: **deprecated** spelling of ``uri``. The parameter was
@@ -90,21 +93,20 @@ class Model:
             g.add(
                 (rdflib.URIRef(uri), rdflib.RDFS.comment, rdflib.Literal(description))
             )
-        return cls.from_graph(g)
+        return cls.from_graph(g, in_memory=in_memory)
 
     @classmethod
-    def from_graph(cls, graph: rdflib.Graph) -> "Model":
+    def from_graph(cls, graph: rdflib.Graph, *, in_memory: bool = False) -> "Model":
         """Create a new model from a graph. The name of the model is taken from the
         ontology declaration in the graph (subject of rdf:type owl:Ontology triple).
         The description of the model can be set through an RDFS comment on the ontology
 
+        :param in_memory: copy assertions without registering a stored model
         :param graph: graph to create model from
         :type graph: rdflib.Graph
         :return: new model
         :rtype: Model
         """
-        bm = get_building_motif()
-
         name = graph.value(predicate=rdflib.RDF.type, object=rdflib.OWL.Ontology)
         if name is None:
             raise ValueError("Graph does not contain an ontology declaration")
@@ -114,6 +116,10 @@ class Model:
         description = graph.value(name, rdflib.RDFS.comment)
         description = str(description) if description is not None else ""
 
+        if in_memory:
+            return cls(None, str(name), description, copy_graph(graph), None, None)
+
+        bm = get_building_motif()
         db_model = bm.table_connection.create_db_model(name, description)
 
         graph = bm.graph_connection.create_graph(db_model.graph_id, graph)
@@ -129,9 +135,10 @@ class Model:
         )
 
     @classmethod
-    def from_file(cls, url_or_path: str) -> "Model":
+    def from_file(cls, url_or_path: str, *, in_memory: bool = False) -> "Model":
         """Create a new model from a file.
 
+        :param in_memory: load without registering a stored model
         :param url_or_path: url or path to file
         :type url_or_path: str
         :return: new model
@@ -143,7 +150,7 @@ class Model:
 
         # if graph parsing fails, it will raise an exception
         graph.parse(url_or_path, format=rdflib.util.guess_format(url_or_path))
-        return cls.from_graph(graph)
+        return cls.from_graph(graph, in_memory=in_memory)
 
     @classmethod
     def load(cls, id: Optional[int] = None, name: Optional[str] = None) -> "Model":
@@ -193,7 +200,8 @@ class Model:
 
     @name.setter
     def name(self, new_name: str):
-        self._bm.table_connection.update_db_model_name(self._id, new_name)
+        if self._bm is not None and self._id is not None:
+            self._bm.table_connection.update_db_model_name(self._id, new_name)
         self._name = new_name
 
     @property
@@ -202,7 +210,10 @@ class Model:
 
     @description.setter
     def description(self, new_description: str):
-        self._bm.table_connection.update_db_model_description(self._id, new_description)
+        if self._bm is not None and self._id is not None:
+            self._bm.table_connection.update_db_model_description(
+                self._id, new_description
+            )
         self._description = new_description
 
     def add_triples(self, *triples: Triple) -> None:
@@ -233,11 +244,27 @@ class Model:
         :param graph: the new contents of the model
         :type graph: rdflib.Graph
         """
-        new_id, view = self._bm.graph_connection.replace_graph_contents(graph)
-        self._bm.table_connection.update_db_model_graph_id(self._id, new_id)
+        if self._bm is None:
+            view = copy_graph(graph)
+        else:
+            assert self._id is not None
+            new_id, view = self._bm.graph_connection.replace_graph_contents(graph)
+            self._bm.table_connection.update_db_model_graph_id(self._id, new_id)
         self._graph = view
         # invalidate the cached `graph` property so it returns the new view
         self.__dict__.pop("graph", None)
+
+    @property
+    def _default_engine(self) -> str:
+        return self._bm.shacl_engine if self._bm is not None else DEFAULT_SHACL_ENGINE
+
+    def infer(self, *, error_on_missing_imports: bool = True) -> "InferenceResult":
+        """Run pyshifty inference using the manifest, or embedded rules if empty."""
+        from buildingmotif.prepared import _infer
+        from buildingmotif.shacl import _shifty_shapes_input
+
+        shapes = self.manifest.shapes_graph(error_on_missing=error_on_missing_imports)
+        return _infer(self.graph, _shifty_shapes_input(shapes) if len(shapes) else None)
 
     def validate(
         self,
@@ -329,7 +356,7 @@ class Model:
         if shape_collections is None:
             manifest = self.manifest
             shape_collections = manifest.shape_collections()
-        backend = get_shacl_backend(shacl_engine or self._bm.shacl_engine)
+        backend = get_shacl_backend(shacl_engine or self._default_engine)
         # Exactly the shape collections listed: no import resolution happens
         # here, and none is wanted. A dependency is compiled against only if
         # it is itself a member, which add() arranges by expanding imports at
@@ -343,6 +370,12 @@ class Model:
             shacl_engine=shacl_engine,
             manifest=manifest,
         )
+
+    @cached_property
+    def _local_manifest(self) -> "Manifest":
+        from buildingmotif.dataclasses.manifest import Manifest
+
+        return Manifest(self, ShapeCollection(None, rdflib.Graph(), None))
 
     @property
     def manifest(self) -> "Manifest":
