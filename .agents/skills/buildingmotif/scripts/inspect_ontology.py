@@ -13,18 +13,21 @@ from collections.abc import Iterable
 from rdflib import Graph, URIRef
 from rdflib.namespace import OWL, RDF, RDFS, SH
 
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Library
+from buildingmotif import Library, Store
 
 
 def local_name(node: URIRef) -> str:
     """Return a display-only local name; never use it to reconstruct an IRI."""
     value = str(node).rstrip("/#")
-    return value.rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+    return value.rsplit("#", 1)[-1].rsplit("/", 1)[-1].rsplit(":", 1)[-1]
 
 
 def uri_nodes(graph: Graph) -> set[URIRef]:
-    return {node for node in graph.all_nodes() if isinstance(node, URIRef)}
+    return {
+        node
+        for node in graph.all_nodes() | set(graph.predicates())
+        if isinstance(node, URIRef)
+    }
 
 
 def find_terms(graph: Graph, query: str) -> list[URIRef]:
@@ -134,7 +137,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument(
         "--fetch-imports",
         action="store_true",
-        help="Resolve/fetch owl:imports; disabled by default for a fast direct-graph probe",
+        help="Search the available import closure (may fetch remote definitions)",
     )
     result.add_argument(
         "--database",
@@ -151,17 +154,17 @@ def main() -> int:
     if args.limit < 1:
         parser().error("--limit must be positive")
 
-    with BuildingMOTIF(
-        args.database,
-        ontology_fetch_imports=args.fetch_imports,
-    ) as bm:
-        library = Library.from_ontology(
-            args.source,
-            run_shacl_inference=False,
-            fetch_imports=args.fetch_imports,
-            store=bm,
-        )
-        graph = library.get_shape_collection().graph
+    source = Library.resolve_builtin(args.source) or args.source
+    with Store(args.database, ontology_fetch_imports=args.fetch_imports) as store:
+        env = store.ontology_environment
+        root = env.add(source, fetch_imports=args.fetch_imports)
+        if args.fetch_imports:
+            graph, names = env.closure_copy(root)
+            print("closure:", names)
+            if missing := env.missing_imports(root):
+                print("unresolved imports:", missing)
+        else:
+            graph = env.graph_copy(root)
         print(f"loaded triples: {len(graph)}")
 
         selected: list[URIRef] = []

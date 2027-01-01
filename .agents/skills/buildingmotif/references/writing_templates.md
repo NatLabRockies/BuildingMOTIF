@@ -2,7 +2,7 @@
 
 ## Contents
 
-- [Choose a template form](#the-two-ways-to-define-a-template)
+- [Choose a template form](#template-definitions)
 - [YAML format](#yaml-format)
 - [Parameters](#parameters)
 - [Dependencies](#dependencies)
@@ -23,12 +23,11 @@ choose parameters, and avoid the mistakes that bite at fill/match time. Folded i
 (readthedocs), and the real libraries in the repo's `libraries/` directory. Assumes
 BuildingMOTIF is an **installed package**.
 
-## The two ways to define a template
+## Template definitions
 
-You almost always write templates as **YAML**. The alternative — letting BuildingMOTIF
-**decompile a SHACL shape** into a template — is for when you've already written the shape
-and want the builder for free (covered at the end and in `writing_shapes.md`). Both produce the
-same `Template` objects.
+Use `lib.create_template(name, graph)` for an in-memory pattern, YAML for
+a library on disk, or shape decompilation to derive patterns from existing
+SHACL. See [a direct Python definition](../examples/templates.py).
 
 ## YAML format
 
@@ -138,11 +137,10 @@ descriptive.)
 
 ### `optional` vs required
 
-A parameter is **required** unless listed in `optional`. `substitute()` always returns a
-`Template`; its `is_complete` is True once every required parameter is bound, and
-`to_graph()` then produces the graph (`templates.md`). Unbound optional parameters do not
-block `to_graph()` — the triples mentioning them are dropped, unless you pass
-`require_optional_args=True`.
+A parameter is required unless listed in `optional`. Use `t.bind(...)`
+for partial bindings. Call the template with RDF terms to produce a graph.
+Missing required values raise `IncompleteTemplateError`. Triples containing
+unbound optional parameters drop out of the result.
 
 Mark a parameter optional when the template *can* include it but the building often
 won't have it — `zat` (zone air temp) on an exhaust fan that may or may not report it. A
@@ -172,10 +170,10 @@ to this template's `dmp` parameter — so whoever fills `dmp` is naming the damp
 
 ### Load order
 
-**Load libraries containing dependencies before the dependents.** Load Brick before any
-library that depends on Brick class templates. If you don't, `inline_dependencies()`
-raises `TemplateNotFound` naming a Brick class — that error means "load Brick first", not
-"the template is broken" (`templates.md`).
+For detached libraries, link dependencies with `lib.link(brick)` before
+resolving `lib["vav-cooling-only"]`. For a live catalog, load dependency
+libraries into the same store first. If lookup fails, compare the requested
+library name, version and template IRI with the actual loaded definitions.
 
 ## Templates from SHACL shapes (decompilation)
 
@@ -221,28 +219,24 @@ rather than inventing a ranking.
 `sh:or` nested inside a *property* shape (constraining one value's type, rather than the
 whole entity) is still not decompiled.
 
-Disable with `infer_templates=False` on the loader. You can also decompile an
-existing `ShapeCollection` on demand:
+Disable with `infer_templates=False` on the loader. To decompile an
+existing in-memory shape collection on demand, use the library itself.
 
 ```python
-from buildingmotif.dataclasses import ShapeCollection, Library
-sc = ShapeCollection.create(store=bm)
-sc.graph.parse(data=my_shapes_turtle, format="turtle")
-lib = Library.create("my-library", store=bm)
-sc.infer_templates(lib)          # templates appear in lib
+from rdflib import Graph
+from buildingmotif import Library
+
+lib = Library.in_memory("my-library", Graph().parse(data=my_shapes_turtle, format="turtle"))
+lib.get_shape_collection().infer_templates(lib)
 ```
 
 ### Implicit dependencies
 
-BuildingMOTIF adds dependencies to a shape-derived template when a property shape reaches
-another node shape via `sh:class`, `sh:node`, or when the node shape uses `sh:node`. It
-follows `owl:imports` to find node shapes not defined in the current graph — so a shape
-that `sh:class brick:Air_Temperature_Sensor` adds a dependency on Brick's class template,
-found by walking that shape graph's own `owl:imports` of Brick. (This is the *library's*
-imports, resolved through OntoEnv during `infer_templates`; a model's manifest is a
-different thing and is not involved.) This is why a shape you write for
-an application (`writing_shapes.md`) also gives you the template to *build* what it requires — and
-why `sh:name` on a property shape is worth setting even when you write the shape by hand.
+A property shape can reference another node shape through `sh:class` or
+`sh:node`. A node shape can also use `sh:node` directly. Detached inference
+uses local definitions. Catalog-backed inference can consult imported
+definitions via OntoEnv. Inspect the resolved parameters and triples to
+see what the derived template actually builds.
 
 ## Which form should I write?
 
@@ -281,16 +275,14 @@ others):
 
 ```python
 from rdflib import Namespace
-from buildingmotif.dataclasses import Library
+from buildingmotif import Library
 BLDG = Namespace("urn:bldg/")
-lib = Library.from_directory("my_library", store=bm)
-t = lib.get_template_by_name("vav-cooling-only")
-g = t.substitute({"name": BLDG["vav1"], "ztemp": BLDG["vav1_ZN_T"], "dmp": BLDG["vav1_dmp"],
-                "zone": BLDG["zone1"], "dat": BLDG["vav1_DAT"], "occ": BLDG["vav1_occ"],
-                "co2": BLDG["vav1_CO2"]}).to_graph()   # raises if anything is unbound
-# spot-check the triples you care about
-assert (BLDG["vav1"], None, BLDG["vav1_ZN_T"]) in g
+lib = Library.from_directory("my_library")
+# For external dependencies, call lib.link(other_library) before lookup.
+t = lib["vav-cooling-only"]
+g = t(name=BLDG.vav1, ztemp=BLDG.vav1_ZN_T, dmp=BLDG.vav1_dmp,
+      zone=BLDG.zone1, dat=BLDG.vav1_DAT, occ=BLDG.vav1_occ, co2=BLDG.vav1_CO2)
+assert (BLDG.vav1, None, BLDG.vav1_ZN_T) in g
 ```
 
-A template that returns a `Template` instead of a `Graph` has an unbound required
-parameter — check `t.parameters` against your bindings.
+Inspect `t.required` and `t.parameters` for the exact resolved definition.

@@ -44,7 +44,7 @@ these), and the shape you write depends on which:
    AHU, 1 supply fan, …". You write them into a library and add that library to the
    model's manifest with `model.manifest.add(lib)`; the manifest is the set of libraries
    the model claims to satisfy. Written with the `constraint:` vocabulary (below).
-3. **Application / use-case shapes** — "to run G36 §4.8, an AHU must have these points."
+3. **Application / use-case shapes** — "to run G36 `4.8, an AHU must have these points."
    These are the pointlist/equipment shapes that answer "is my model sufficient for X?"
    and are what most of this file is about. Libraries tag them as
    `bmotif:System_Specification` (below).
@@ -224,14 +224,16 @@ which ship in the builtin `constraints/constraints.ttl` library:
 ```
 
 `constraint:exactCount N` + `constraint:class <Class>` on a `sh:targetNode :` shape
-asserts "the model contains exactly N instances of Class." Load the constraints library
-(`Library.from_ontology("constraints/constraints.ttl")`) and the manifest, then
-associate it:
+asserts "the model contains exactly N instances of Class." For a detached model, include the constraints library, site requirements
+and their dependencies in the manifest.
 
 ```python
-manifest = Library.from_ontology("my_manifest.ttl", store=bm)
-model.manifest.add(manifest)
-ctx = model.validate()   # validates against the manifest by default
+from buildingmotif import Library
+
+constraints = Library.from_ontology("constraints/constraints.ttl", run_shacl_inference=False)
+manifest = Library.from_ontology("my_manifest.ttl", run_shacl_inference=False)
+model.manifest.add(constraints, manifest)  # assumes required imports already present
+ctx = model.validate()
 ```
 
 The manifest is a **set of libraries**, so it behaves like one:
@@ -245,20 +247,15 @@ model.manifest.replace([manifest])       # the whole set at once
 model.manifest.libraries                 # the Library objects
 ```
 
-Shapes only ever reach a manifest *through a library* — there is no way to append loose
-shapes to it. That is what makes the set inspectable and subtractable: a manifest that
-had absorbed a copy of some shapes could grow but never shrink, and could not say where
-anything came from. A name that is not a loaded library is resolved through the ontology
-environment (cache first, then a fetch if it is a URL), so
-`model.manifest.add("https://brickschema.org/schema/1.4/Brick")` loads Brick if it has
-to; a name that resolves nowhere raises rather than failing later at validation time.
+For loose shapes, use `Library.in_memory(name, graph)` or
+`prepare(shapes=graph)`. A detached manifest needs explicit local libraries.
+The library and model must both be detached or share the same store.
 
-Adding a library also adds what it **imports**, transitively, as members of their own, so
-`library_names` is the complete list of what the model is validated and compiled against —
-there is no resolution step at validation time that could add or drop a graph.
-`add(lib, import_depth=0)` records just the library named; `import_depth` otherwise takes
-OntoEnv's meaning (`-1` full closure, `1` direct imports). Removal does not cascade: drop
-the shapes library and Brick stays a member until you remove it too.
+A stored manifest can resolve names through OntoEnv. Adding a stored library
+can include imported libraries as separate members. `import_depth=0` selects
+only the named libraries, `1` includes direct imports, and `-1` requests
+the full closure. Removing a member leaves its dependencies in place.
+See [ontology imports](ontology_imports.md).
 
 Storage-wise the manifest is a graph of `owl:imports` and nothing else —
 `model.manifest.graph` hands you a copy to serialize or diff.
@@ -437,10 +434,10 @@ for w in ctx.witnesses:
 
 | Symptom | Likely cause |
 |---|---|
-| `ctx.valid` is True on a model you know is broken | Shape never fires: no `sh:targetClass`/target, or not loaded. Break the model deliberately and confirm the shape *can* fail. |
+| `ctx.conforms` is True on a model you know is broken | Shape never fires: no `sh:targetClass`/target, or not loaded. Break the model deliberately and confirm the shape *can* fail. |
 | Violation on a VAV that *has* the point | Unqualified `sh:minCount` + `sh:class` — "all hasPoints must be X". Use `sh:qualifiedValueShape`. |
 | Every instance fails identically | Requirement is too strict, or the class is wrong (`Temperature_Sensor` vs `Zone_Air_Temperature_Sensor` — check hierarchy direction). |
-| `w.is_blocked` | Opaque SPARQL / identity / coinductive constraint (e.g. `constraint:exactCount`): not repairable by data. Rewrite the constraint. |
+| `w.is_blocked` | Automated repair generation can be blocked. Inspect the constraint and test a manual patch before questioning the requirement. |
 | Repairs propose absurd equipment | The shape says something you didn't mean. Read `w.explain()`; the tree is what you actually wrote. |
 
 **Test a shape like code**: validate it against a model you know conforms *and* one you

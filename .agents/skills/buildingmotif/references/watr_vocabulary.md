@@ -21,9 +21,8 @@ operating roles, media, constituents, and data-quality metadata. Read
 
 Verified **2026-11-11** against the published `watr.ttl` and `watr-0.3.rc2.ttl`
 (both `owl:versionInfo "0.3.rc2"`) and upstream main at
-`9501c573e5a2749463f3c236ad373fe85110fbc9`. The latest tagged release is
-**v0.3.0.rc2**, a prerelease published November 2; v0.2.0 is the latest stable tag.
-Do not confuse the Git tag `v0.3.0.rc2` with the document version `0.3.rc2`.
+`9501c573e5a2749463f3c236ad373fe85110fbc9`. This reference uses tag `v0.3.0.rc2`
+and document version `0.3.rc2` as its baseline.
 
 Authoritative resources:
 
@@ -54,8 +53,7 @@ already has `ClassDefaultsRule`, but it reads qualified class requirements, not
 the proposed overridable defaults. Recheck release/merge status before upgrading.
 
 For reproducibility, record the downloaded file, checksum, ontology IRI,
-`owl:versionIRI`, `owl:versionInfo`, and resolved import versions in the durable
-build script. A filename alone does not pin the moving download.
+`owl:versionIRI`, `owl:versionInfo`, and resolved import versions with the mapping. A filename alone does not pin the moving download.
 
 ## Namespaces, imports, and loading
 
@@ -79,32 +77,20 @@ The baseline imports ASHRAE 223 `1.0/model/all`, QUDT **3.3.0** quantity kinds a
 units, and SHACL. These external ontologies are not bundled into `watr.ttl`.
 Query the resolved import closure before concluding that an external term is missing.
 
-WaTr is not a BuildingMOTIF builtin. Download the selected compiled document and
-223P from <https://open223.info/223p.ttl>. Load 223P before WaTr when its class
-templates are needed, and WaTr before any dependent template library:
+Supply the selected WaTr file separately. For a resolved local collection,
+use the [OntoEnv example](ontology_imports.md) with the WaTr file as root.
+Check for missing 223P, SHACL and QUDT definitions. For a direct look at
+the root alone, use the following.
 
 ```python
 from rdflib import Namespace
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Library
+from buildingmotif import Library
 
 WATR = Namespace("https://watermetadata.org/ontology/watr#")
-
-# Keep subsequent construction/validation inside this context.
-with BuildingMOTIF("sqlite:///water-model.db") as bm:
-    s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False, store=bm)
-    watr = Library.from_ontology("path/to/watr-0.3.rc2.ttl", run_shacl_inference=False, store=bm)
-    watr_graph = watr.get_shape_collection().graph
-    # Resolve using the IRI declared by the selected document, not its download URL.
-    closure, imported_names = bm.ontology_environment.closure_copy(
-        "https://watermetadata.org/ontology/0.3.rc2/watr"
-    )
+watr = Library.from_ontology("path/to/watr-0.3.rc2.ttl",
+                             run_shacl_inference=False, infer_templates=False)
+watr_graph = watr.get_shape_collection().graph
 ```
-
-`run_shacl_inference=False` here controls **library loading/template decompilation**.
-It does not disable model compilation inference. Reuse loaded libraries and the
-closure; do not restart Python for each term probe. For offline import resolution,
-read `ontology_imports.md` and cache the actual import closure first.
 
 The source repository's `libraries/templates/` and `libraries/nrel-223p-templates/`
 are separate, repository-only BuildingMOTIF libraries, not part of the ontology
@@ -113,20 +99,11 @@ RDFLib (`Graph().parse(url, format="turtle")`).
 
 ## Build from SCADA or point tags
 
-For compact tags such as `UF-Feed_Pressure_psi`:
-
-1. Inventory distinct equipment IDs, measurement/state/command suffixes and units.
-2. Identify what the source proves. Tags seldom prove process order, inter-unit
-   piping, treatment intent, or ambiguous abbreviations. Resolve material gaps
-   with the user instead of deriving plant facts from vocabulary defaults.
-3. Verify only terms needed by the mapping table, preserving their full IRIs.
-4. Build and validate a representative equipment pattern, including numeric and
-   enumerated properties and observable/actuatable behavior where present.
-5. Expand the same mapping across the input; report unresolved tags and coverage.
-
-Use direct triples for heterogeneous point leaves and templates for useful repeated
-assemblies. Keep the source inventory, verified mappings, inference, validation,
-and serialization in one durable build script.
+A tag like `UF-Feed_Pressure_psi` suggests a pressure and a scale. Check the
+equipment ID, I/O type, description and unit against the site's naming
+convention. Tags seldom establish process order, piping or treatment intent.
+Keep those facts open until supported. [Point mapping](point_labels.md)
+covers both compact tags and structured exports.
 
 ## Equipment, process, objective, and role
 
@@ -172,7 +149,7 @@ plant equipment uses `watr:hasTreatmentObjective`.
 - Roles, physical ports, piping, and plant-specific objectives are not supplied
   by these rules. Confirm them from evidence.
 
-BuildingMOTIF compilation runs inference; inspect `model.compile(...).graph` when
+Inspect `model.analyze().closure` when
 queries need inferred statements. Parsing Turtle alone does not materialize them.
 When inference is disabled in a direct SHACL call, class-required processes and
 objectives must be explicit. A more specific process can meet both child and parent
@@ -327,7 +304,7 @@ verified 223 sensor classes; examples include `ConductivitySensor`, `OxygenMeter
 Use QUDT's `qudt:hasQuantityKind` and `qudt:hasUnit`. Check the resolved version and
 deprecations using `223p_vocabulary.md`. Preserve unit scale; `mW/cm²` cannot silently
 become `mW/m²`. These starting mappings still require source-context and selected-closure
-checks before scaling a mapper:
+checks.
 
 | Source suffix | Typical quantity kind | Typical QUDT unit |
 |---|---|---|
@@ -376,7 +353,7 @@ prove that processing occurred or that methods, units and uncertainty agree.
 
 ## Discover terms and migrate models
 
-Use `scripts/inspect_ontology.py` or equivalent queries in the durable build script.
+Use [vocabulary queries](vocabulary.md) or `scripts/inspect_ontology.py`.
 Preserve full IRIs from discovery. An OWL-only or `watr:Class`-only search misses
 terms: `UnitProcess`, for example, is declared `rdfs:Class` in the baseline.
 
@@ -426,21 +403,19 @@ Revalidate after migration against the selected ontology and import closure.
 
 ## Validation and reporting
 
-Follow `validation.md` with the resolved WaTr shape collection. Model compilation
-materializes inference without turning inferred class defaults into source evidence:
+With the selected WaTr requirements and imports in the manifest, inspect
+the model and distinguish assertions from inferred defaults.
 
 ```python
-ctx = model.validate([watr.get_shape_collection()])
-print("valid:", ctx.valid)
-for focus, failures in ctx.diffset.items():
-    for failure in failures:
-        print(focus, failure.reason())
+analysis = model.analyze()
+print("Conforms", analysis.conforms)
+for issue in analysis.findings:
+    print(issue.severity, issue.focus, issue.path, issue.message)
 ```
 
-Check class-specific ports, process/objective requirements, explicit roles,
-measurement context, composition bounds and system coverage on representative data
-before scaling. Keep original source assertions and compiled results distinguishable.
-Do not serialize only the raw model while claiming it contains materialized defaults.
+Check class-specific ports, process and objective requirements, explicit roles,
+measurement context, composition bounds and system coverage. Identify whether
+an export contains assertions or the materialized closure.
 
 Report violations, warnings and information separately and state the caller's severity
 policy. Upstream conforming examples allow Info but reject Warning and Violation;

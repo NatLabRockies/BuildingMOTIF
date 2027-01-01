@@ -24,51 +24,35 @@ worked templates in `libraries/ashrae/223p/nrel-templates/` on disk — quoted, 
 - [Enumerated values](#enumerated-values-roles-domains-media)
 - [Discover and verify terms](#discover-and-verify-before-asserting)
 - [Prefer non-deprecated terms](#prefer-non-deprecated-terms-including-qudt-units)
-- [Preflight repeated patterns](#preflight-repeated-patterns)
+- [Checking repeated patterns](#checking-repeated-patterns)
 - [Gotchas](#gotchas)
 - [Output](#output-to-produce-for-the-user)
 
 ## Loading 223P
 
-223P is **not a builtin library** — unlike `brick/Brick.ttl`, there is no packaged
-`223p/223p.ttl` resource inside `buildingmotif/libraries/`. As an installed-package user
-you need your own copy of the ontology; download the current version from
-<https://open223.info/223p.ttl>, then load it exactly like Brick:
+Use the project's selected 223P file. For direct inspection without imports
+or template generation, load its definitions into memory.
 
 ```python
-from buildingmotif.dataclasses import Library
-from buildingmotif.namespaces import S223, bind_prefixes  # S223 is already defined for you
+from buildingmotif import Library
+from buildingmotif.namespaces import S223
 
-s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False, store=bm)
+s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False,
+                             infer_templates=False)
 s223_graph = s223.get_shape_collection().graph
 ```
 
-Same load-order rule as Brick: load 223P **before** anything whose templates/shapes depend
-on its classes.
-
-**Reusable templates** (duct, damper, fan, AHU, zone/space, sensor, …) are a separate
-concern from the ontology itself — 223P's own `.ttl` gives you shapes and class
-definitions, not a template library. This repo's `libraries/ashrae/223p/nrel-templates/`
-has a hand-written set (see below), but like `guideline36`/`chiller-plant` it is **repo-only,
-not shipped in the package** — same fallback options as any other sample library (clone the
-repo, a `git:` entry in `libraries.yml`, or write your own inline templates following the
-patterns below). See `setup.md`'s repository-only library section.
+See [ontology imports](ontology_imports.md) for the full closure. The
+repository's `libraries/ashrae/223p/nrel-templates/` contains separate
+handwritten templates.
 
 ## Fast path for structured sources
 
-For a BACnet dump, point list, equipment schedule, or other repeated source, use the durable
-BuildingMOTIF build script described in `building_models.md`:
-
-1. Inventory distinct equipment labels, object types, point suffixes, units, and I/O types.
-2. Ask once about material topology or semantic choices the source does not establish.
-3. Verify only the terms used by the mapping table, preserving every full IRI and namespace.
-4. Build one representative equipment instance with each recurring topology/property
-   pattern and run the preflight below.
-5. Validate that small graph before expanding it across the source.
-6. Report mapped and unresolved records, then validate and serialize the full graph.
-
-Do not build the complete repeated graph and use dozens of identical validation failures as
-the term-discovery mechanism.
+For repeated BACnet or schedule records, group recurring units, suffixes
+and I/O types. Numeric and enumerated properties and observable and
+actuatable behaviors have distinct obligations. A recurring pattern can
+be tested on a sample. Keep unsupported topology open and track unresolved
+source tokens. See [point labels](point_labels.md).
 
 ## Core concepts, verified from the ontology
 
@@ -288,9 +272,8 @@ cheap insurance either way, and now you get it for free).
 `quantitykind:`/`unit:` terms (`qudt:deprecated true` + `dcterms:isReplacedBy` pointing at
 the replacement). `223p.ttl` even ships two SHACL rules
 (`DeprecatedPropertyConstraint`, `DeprecationConstraint`) that flag deprecated-QUDT-term
-usage automatically — **but at `sh:severity sh:Info`**, so it won't show up in
-`ctx.get_reasons_with_severity(SH.Violation)` and won't fail `ctx.valid`. Check the
-quantity kind/unit yourself before picking one:
+usage at `sh:Info`. A violations-only report can miss these findings.
+Check the quantity kind and unit directly.
 
 ```python
 from rdflib.namespace import DCTERMS
@@ -311,10 +294,9 @@ qudt_check(QUDTQK.SurgeImpedanceOfTheMedium)  # example: check before using
 shape graph does not necessarily include OntoEnv's resolved import closure. If the term is
 absent, query the resolved closure per `ontology_imports.md` before declaring it missing.)
 
-## Preflight repeated patterns
+## Checking repeated patterns
 
-Before scaling a builder across source rows, validate one representative instance and
-confirm every applicable obligation:
+Use the active shapes to check applicable obligations on a sample or full graph.
 
 - Every connection point uses a concrete inlet/outlet/bidirectional class, belongs to its
   connectable through `s223:hasConnectionPoint`/`isConnectionPointOf`, and has the required
@@ -331,10 +313,6 @@ confirm every applicable obligation:
   `s223:actuatedByProperty`.
 - Every asserted class uses the complete verified IRI, including any extension namespace,
   and is not abstract or deprecated.
-
-Include numeric observable, numeric actuatable, enumerated observable, and enumerated
-actuatable examples when those patterns occur in the source. Validate the representative
-graph to zero violations before generating the repeated instances.
 
 ## Gotchas
 

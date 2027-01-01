@@ -1,138 +1,59 @@
-# Finding evidence in the user's documents
+# Evidence for an assertion
 
-## Contents
+## Locate a source
 
-- [Build a text corpus](#1-build-a-text-corpus)
-- [Search around the gap](#2-search-around-the-gap)
-- [Read the hit in context](#3-read-the-hit-in-context)
-- [Map evidence to the repair](#4-map-evidence-to-the-repair)
-- [Report evidence honestly](#5-report-evidence-honestly)
-- [Scale up](#scaling-up)
+Use the source that can settle the question. A schedule may establish an
+equipment tag, a points export the measurement scale, and a drawing the
+physical connection. Search by the plant's labels and local abbreviations.
+For example, `rg -in '\bVAV[-_ ]?0*1\b'` finds several spellings of VAV-1.
+`ZN-T`, `ZNT` and `ROOM_TEMP` can all be useful queries.
 
-A repair proposal is a *hypothesis about the building*. This is how you test it against
-what the user actually has: point lists, BACnet exports, control drawings, submittals,
-sequences of operation, commissioning reports.
+For encoded labels see [point parsing](point_labels.md). For a managed corpus
+see [document search](knowledge_service.md). Keep page and sheet coordinates
+when converting files. PDF text extraction can lose table alignment.
 
-For a small corpus already available as files, start with a text search such as `rg`, then
-read the surrounding source with the available file or shell tools.
-Repair queries are narrow and targeted — "is there a zone temperature sensor for
-VAV-1?" — and grep-first beats embeddings for this shape of question because the winning
-evidence is often a *string*: a tag, a point name, or an equipment ID.
+## Read the hit in context
 
-When documents have been uploaded through BuildingMOTIF, or the corpus is large and
-unstructured, use `bm.knowledge` instead. It uses Docling for structured conversion and
-chunking and Qdrant/FastEmbed for retrieval while retaining document and chunk
-provenance. See `knowledge_service.md`. Retrieval changes how you *find* candidate
-evidence; it does not change the evidence-review rules below.
+Check the equipment identity, neighboring rows, column headers, units, I/O
+type and document revision. An AI point labeled `VAV1_ZN_T` with °F and a
+description of measured room temperature supports a sensor interpretation.
+A writable setpoint on the same controller can use °F too. A required
+sequence describes intent and may differ from installed equipment. A
+generated summary or a score alone cannot establish either one.
 
-## 1. Build a text corpus
-
-Work in the scratchpad; never write conversions into the user's project.
-
-```bash
-CORPUS=/tmp/.../scratchpad/corpus   # your session scratchpad
-mkdir -p "$CORPUS"
-```
-
-| Source | Conversion |
-|---|---|
-| `.csv`, `.txt`, `.json`, `.ttl` | none — grep in place |
-| `.xlsx` | `pandas.read_excel(path, sheet_name=None)` → write each sheet to CSV |
-| `.pdf` | `pdftotext -layout file.pdf out.txt` (keep `-layout`: point-list tables lose their column structure without it) |
-| `.docx` | `pandoc -t plain` |
-| BACnet scan | already CSV/JSON via BuildingMOTIF's BACnet ingress |
-
-Keep a mapping from each converted file back to its source path and page/sheet — you
-must cite where evidence came from, and "I found it in the corpus" is not a citation.
-
-## 2. Search around the gap
-
-The gap gives you the search terms: the focus node's identifier and the class the hole
-requires. For `bldg:VAV1` needing a `brick:Temperature_Sensor`:
-
-```bash
-# The equipment, across naming conventions — this is the money query
-rg -i -n '\bVAV[-_ ]?0*1\b' "$CORPUS"
-
-# Vocabulary for the required class, near the equipment
-rg -i -n 'VAV.?1.*(temp|zn.?t|za.?t|room.?t)' "$CORPUS"
-```
-
-Building data is inconsistently named on purpose (by nobody). Vary aggressively:
-`VAV-1`, `VAV_01`, `VAV 1`, `RM101_VAV`, `01-VAV-1`. Search the *abbreviations* a
-building engineer would use, not the Brick class name — nobody writes
-"Zone_Air_Temperature_Sensor" in a point list; they write `ZN-T`, `ZNT`, `ROOM_TEMP`,
-`SPACE_TMP`.
-
-Get the equipment's real-world tag first (from the model's labels, `rdfs:label`, or the
-user), then search on *that*. Searching for `urn:bldg/vav1` in a submittal finds nothing.
-
-## 3. Read the hit in context
-
-Never map from a grep line alone. Read the surrounding rows: a point list's meaning
-lives in its header row and its neighbours. `VAV1_ZN_T` beside a column marked `°F` and
-`AI` is a zone temperature *sensor*; beside `AO` and a setpoint column it's a
-*setpoint* — a different Brick class and a different repair.
-
-## 4. Map evidence to the repair
-
-Read the point's name, units, and I/O type together, then pick the Brick class:
-
-- `AI` + `°F` + `ZN-T` → `brick:Zone_Air_Temperature_Sensor`
-- `AO`/`AV` + `°F` + `ZN-SP` → `brick:Zone_Air_Temperature_Setpoint`
-- `BO` + `START/STOP` → `brick:Start_Stop_Command`
-
-Then bind the repair template's parameter to the **real identifier** from the document,
-not a minted or autogenerated one:
+## Cite specific triples
 
 ```python
-model.add_graph(t.substitute({"repaired1": BLDG["VAV1_ZN_T"]}).to_graph())
+from buildingmotif import Patch
+from buildingmotif.ingresses import CSVIngress
+
+table = CSVIngress("points.csv", source_id="plant-points")
+for row in table.iter_records():
+    if row.fields["Tag"] == "CT-201":
+        print(row.fields.get("Units"), row.refs.get("Units"))
 ```
 
-Prefer a *subclass* when the evidence supports it. A shape requiring
-`brick:Temperature_Sensor` is satisfied by `brick:Zone_Air_Temperature_Sensor`, and the
-more specific class is more useful downstream. The gate accepts it; reuse via the class
-hierarchy is exactly what the monomorphism search is for.
+`row.refs["Units"]` carries the source ID, exact input version and cell
+locator. Attach the reviewed reference to the relevant triple with
+`edit = Patch.add(claim).cite(claim, cell)`. Additional calls to `cite` can
+attach other evidence. For an application observation, pass the matching
+extraction pair to `EvidenceRef.from_observation(observation, source)`.
+Retain generated flags and check the original content.
 
-## 5. Report evidence honestly
+`trial.asserted_delta.citations` and `trial.noops.citations` separate effective
+and redundant changes. Citations belong to the edit. Keep `ref.to_dict()`
+alongside the relevant triple and operation if the evidence needs to survive
+serialization. Model RDF, inferred consequences and inverse edits do not
+inherit the citation. Recheck `cell.matches_source(table.source_id, table.version)`
+when reopening a source. See [the unit example](../examples/point_units.py).
 
-State what you found and how confident you are — the user is the one who knows the
-building:
+## Report evidence honestly
 
-- **Direct hit** — "`points.csv:42` lists `VAV1_ZN_T` (AI, °F). Mapping it to
-  `brick:Zone_Air_Temperature_Sensor` on VAV-1." Apply and cite.
-- **Ambiguous** — several candidates, or the name does not disambiguate sensor versus
-  setpoint → ask the user and include the actual document lines and consequences.
-- **Nothing found** — say so. "No temperature point for VAV-1 in any document." Then ask
-  whether the sensor exists (document is incomplete) or doesn't (the shape is too strict
-  for this VAV). **Do not mint it on the theory that the shape requires it** — the shape
-  requiring it is what's in question.
-
-Absence of evidence is a real result and often the most useful thing you produce: it's
-usually either a hole in the documentation or a wrong requirement, and both matter to the
-user more than a silently patched graph.
-
-## Scaling up
-
-If grep genuinely fails — a large corpus where you can't guess the vocabulary — escalate
-in this order before reaching for embeddings:
-
-1. Dump the point list's distinct tokens/columns and read the naming convention off it;
-   then grep with the convention. Most buildings have exactly one, and it's learnable
-   from twenty rows.
-2. BuildingMOTIF ships a **point label parser** for exactly this — the
-   `buildingmotif.label_parsing` package (parser combinators: `string`, `regex`,
-   `choice`, `sequence`, `constant`, `many`, `maybe`, `until`, `abbreviations`).
-   `abbreviations({"VAV": BRICK.VAV, "ZN-T": BRICK.Zone_Air_Temperature_Sensor, ...})`
-   expands building-specific tags to Brick classes; `sequence(...)` combines parsers
-   into a naming convention. Output is a list of typed `TokenResult`s / token records
-   you can turn into a model with a small graph-builder or template-binding step. This
-   is the right tool for a whole-building point list. See `point_labels.md` in this skill,
-   plus `docs/explanations/point-label-parsing.md`,
-   `docs/guides/ingress-bacnet-to-brick.md`, and
-   `notebooks/BMS_Point_Naming_Convention.ipynb` in the BuildingMOTIF repo.
-3. If the corpus is large and unstructured (specs, O&M manuals, submittals), or its
-   documents are already managed by BuildingMOTIF, use the knowledge service described in
-   `knowledge_service.md`. Search with the equipment's real-world identifier and the
-   missing concept, then inspect each result's text and provenance before treating it as
-   evidence.
+- **Direct**. Identify the supporting source, location and relevant value.
+  State which interpretation depends on site conventions.
+- **Ambiguous**. Preserve the candidates and say what would distinguish them.
+  A request to compare options can be complete with this uncertainty.
+- **Contradictory**. Cite both versions and check scope and revision dates.
+  Ask for a decision when the conflict blocks a required assertion.
+- **Absent**. Name what was searched and leave the gap visible. A missing
+  record does not establish that a device is absent from the building.

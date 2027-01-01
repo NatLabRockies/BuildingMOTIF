@@ -1,4 +1,4 @@
 interface:
   display_name: "BuildingMOTIF"
-  short_description: "Build, validate, repair, and retrieve evidence"
-  default_prompt: "Use $buildingmotif to build or assess a metadata model and ground any changes in source evidence."
+  short_description: "Explore and edit building and water metadata graphs"
+  default_prompt: "Use $buildingmotif to explore a metadata model and check proposed edits against the requirements and source evidence."

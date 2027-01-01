@@ -10,7 +10,7 @@ images whose wording is not predictable enough for grep alone.
 - [Install and configure](#install-and-configure)
 - [Add documents and manage their lifecycle](#add-documents-and-manage-their-lifecycle)
 - [Retrieve evidence](#retrieve-evidence)
-- [Use it in the repair loop](#use-it-in-the-repair-loop)
+- [Review passages](#review-passages)
 - [Custom index backends](#custom-index-backends)
 
 The architecture is deliberately split:
@@ -38,12 +38,8 @@ optional `knowledge` dependencies. In a BuildingMOTIF checkout, install them wit
 uv sync --extra knowledge
 ```
 
-For a downstream project, add the extra to the package source/version specified in
-`setup.md`, for example:
-
-```bash
-uv add "buildingmotif[knowledge] @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@gtf-buildingmotif"
-```
+For a downstream project use `buildingmotif[knowledge]` at the same v2 revision
+as the rest of the project. See [setup](setup.md).
 
 Configure knowledge on the `BuildingMOTIF` instance. Do not construct a separate nested
 service for the ordinary local case:
@@ -61,7 +57,7 @@ with BuildingMOTIF(
         description="Controls submittal",
     )
     count = bm.knowledge.index_document(document.id)
-    hits = bm.knowledge.retrieve(
+    hits = bm.knowledge.search(
         "AHU-1 supply fan", document_ids=[document.id], limit=5
     )
 ```
@@ -166,25 +162,18 @@ document. Deleting a document also deletes its indexed chunks.
 
 ## Retrieve evidence
 
-Through Python:
+For a configured service, let the application supply the permitted document IDs.
 
 ```python
-all_hits = bm.knowledge.retrieve(
-    "Does AHU-1 have a supply fan?",
-    limit=5,
-)
-
-source_limited_hits = bm.knowledge.retrieve(
-    "Does AHU-1 have a supply fan?",
-    limit=5,
-    document_ids=[1, 4],
-)
-
-for hit in all_hits:
-    print(hit.score, hit.text)
-    print(hit.knowledge_document_id, hit.file_name, hit.chunk_ordinal)
-    print(hit.source_sha256, hit.provenance)
+service = bm.knowledge
+hits = service.search("AHU-1 supply fan", document_ids=allowed_ids, limit=5)
+for hit in hits:
+    print(hit.score, hit.text, hit.ref.to_dict())
 ```
+
+`search` filters hits from deleted or superseded sources. The lower-level
+`retrieve` returns index candidates. Omit the scope only if the entire corpus
+is available to the caller.
 
 Through HTTP:
 
@@ -213,30 +202,19 @@ The SHA-256 identifies the exact source version. Cite the document and the most 
 available Docling location, not merely the retrieval score or chunk ordinal. The score is
 ranking information, not confidence that a claim is true.
 
-## Use it in the repair loop
+## Review passages
 
-Knowledge retrieval belongs at the evidence step, never at the apply step:
+Read the equipment tag, heading, nearby text and page layout. A similar
+passage for AHU-10 is a poor basis for an assertion about AHU-1. Check the
+original drawing when text extraction loses columns or symbols. Preserve
+conflicting passages and the limits of the search.
 
-1. Validate the model and choose one failure/witness (`validation.md`, `repair.md`).
-2. Form a narrow query from the real-world equipment label and missing concept. Search
-   `"VAV-1 zone temperature sensor"`, not its model URI or only a Brick class name.
-3. Retrieve several candidates. If you know which uploaded sources govern the equipment,
-   restrict with `document_ids`.
-4. Read the returned text, headings, adjacent context, units, I/O type, and page/layout
-   provenance. If context is insufficient, download the original source and inspect it.
-5. Classify the evidence as direct, ambiguous, contradictory, or absent according to
-   `evidence.md`.
-6. Present the proposed mapping and citation to the user. Apply only after the evidence
-   supports the real building fact and the user confirms ambiguous judgment calls.
-7. Re-validate immediately after applying one repair.
-
-Never:
-
-- automatically apply the highest-scored result;
-- equate semantic similarity with physical truth;
-- mint equipment or point identifiers that the source does not provide;
-- hide contradictory chunks or an absence of evidence;
-- cite Qdrant, an embedding score, or a generated summary as the source.
+For a reviewed claim, `edit = edit.cite(claim, hit.ref)` associates the
+passage with that operation. When revisiting a reference, call
+`service.is_current(ref)` in the same corpus. `False` indicates a stale or
+missing source or passage. `None` means the backend could not verify the
+passage. Only `True` confirms freshness. Assess whether the text supports
+the claim separately. See [evidence](evidence.md).
 
 ## Custom index backends
 

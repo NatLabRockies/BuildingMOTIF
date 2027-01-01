@@ -18,22 +18,14 @@ When building or repairing a model, do not guess Brick class names. The recurrin
 to translate building language (`DMPR COMD`, `Run Status`, `Duct Static Pressure SP`) into
 actual Brick IRIs before asserting `a brick:X` or binding a template parameter.
 
-This is the first step for any source-to-model workflow: point lists, BACnet object names,
-equipment schedules, submittals, and existing metadata all need their source vocabulary
-mapped to verified Brick classes before you emit triples.
-
-Load Brick once and query the graph. Use the canonical packaged ontology and disable SHACL
-inference so BuildingMOTIF also exposes Brick class templates:
+For a direct look at the packaged vocabulary, load Brick in memory.
+Include its [imports](ontology_imports.md) for complete validation.
 
 ```python
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Library
+from buildingmotif import Library
 from buildingmotif.namespaces import BRICK, RDF, RDFS, OWL, SH, SKOS
 
-bm = BuildingMOTIF("sqlite://")   # tables are created automatically
-
-# Builtin Brick. `run_shacl_inference=False` is the recipe that creates class templates.
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
 brick_graph = brick.get_shape_collection().graph
 ```
 
@@ -224,14 +216,14 @@ Brick class templates are created from classes when Brick is loaded with
 `run_shacl_inference=False`:
 
 ```python
-templates = {str(t.name).split("#")[-1]: t for t in brick.get_templates()}
+templates = {str(t.name): t for t in brick.get_templates()}
 for name in sorted(n for n in templates if "Temperature" in n and "Sensor" in n)[:50]:
     print(name, sorted(templates[name].parameters))
 ```
 
-If a downstream library raises `TemplateNotFound` for a Brick class, the usual fix is to
-load Brick first with the canonical `brick/Brick.ttl` recipe. Do not edit the library
-until you have verified the class exists and Brick was loaded correctly.
+For a missing class template check the exact IRI and library version.
+For detached cross-library dependencies use `lib.link(brick)` before
+resolving the dependent template.
 
 ## Output to produce for the user
 

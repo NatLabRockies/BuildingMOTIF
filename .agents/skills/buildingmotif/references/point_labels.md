@@ -3,51 +3,42 @@
 ## Contents
 
 - [Workflow](#workflow)
+- [Source coordinates](#source-coordinates)
 - [Starter Brick mappings](#starter-brick-mapping-patterns)
 - [BuildingMOTIF label parser](#buildingmotif-label-parser)
 - [Synthesize graph triples](#synthesizing-graph-triples-from-token-records)
 - [Non-BMS inputs](#non-bms-inputs)
 - [Reporting](#reporting)
 
-Point-list builds are usually not blocked by graph mechanics; they are blocked by the
-mapping from source metadata to the requested ontology. BMS point labels are a common
-Brick source, but the same workflow applies to WaTr SCADA tags, CSV columns, BACnet object
-names, schedules, and submittal tables: extract identifiers, map source vocabulary to
-verified target terms, build the graph, then validate.
-
-Do not assume the input is always a BMS naming convention. Start by identifying the source
-shape:
-
-- **label-like**: one compact string encodes building/equipment/point meaning
-  (`:Building_02:FCU503_ChwVlvPos`, `VAV-1/SAT`);
-- **table-like**: separate columns already say `equipment`, `description`, `units`,
-  `io_type`, `object_name`;
-- **document-like**: prose, schedules, or submittal rows need extraction before mapping.
-
-Use `buildingmotif.label_parsing` for label-like sources. For table-like sources, a
-hand-written row mapper is usually clearer than forcing columns back into a synthetic
-label. For document-like sources, extract a table/record set first, then apply the same
-mapping loop.
-
 ## Workflow
 
-1. Identify the source pattern: equipment identifier, optional location/system pieces,
-   point suffix, I/O type, units, and description columns.
-2. Identify the target vocabulary before mapping: Brick, 223P, or WaTr-on-223P.
-3. Build a small source-token mapping table from the distinct suffixes or columns. Verify
-   target terms with `brick_vocabulary.md`, or with `watr_vocabulary.md` and
-   `223p_vocabulary.md`; do not trust guessed names.
-4. Parse all rows and group failures by the unparsed suffix or unknown token.
-5. Build equipment with templates where they fit, and add typed point leaves directly
-   when the point list only gives point identity/type/owner.
-6. Validate, then refine the mapping and graph structure.
+For compact labels like `VAV-1/SAT` a parser can expose repeated tokens.
+For tables, use the equipment, object name, description, I/O type and units
+columns directly. For schedules, keep the sheet or page with the extracted
+record. Choose the target vocabulary from the project requirements. A SCADA
+export can describe WaTr properties just as readily as Brick points.
 
-Keep the mapping table as a visible artifact in the durable BuildingMOTIF build script. In
-the same script, print the distinct source tokens and unmapped counts, query candidate
-ontology terms, validate a representative mapping, and then apply the verified table to
-all rows. This makes exploration reproducible and keeps a candidate discovered during an
-interactive query from silently becoming an assertion. The mapping table is
-evidence-bearing domain logic, not boilerplate.
+A mapping table can capture each site's supported expansions and exceptions.
+Group unknown tokens and parsing failures by frequency. Keep the original
+label and scope locally repeated identifiers to their actual equipment or site.
+When a recurring pattern is uncertain, a representative graph can expose
+modeling errors cheaply. Cross-record constraints need the combined model.
+
+## Source coordinates
+
+```python
+from buildingmotif.ingresses import CSVIngress
+
+table = CSVIngress("points.csv", source_id="point-export")
+for record in table.iter_records():
+    print(record.fields, record.refs.get("Units"))
+```
+
+In row layout the first row gives field names. For transposed inputs use
+`layout="columns"` so the first column gives field names. Coordinates start
+at zero including headers and blank records. Quoted newlines stay in one
+record. Explicit empty cells have references, omitted trailing fields do
+not. Preserve references through parsing for [citations](evidence.md).
 
 ## Starter Brick mapping patterns
 
@@ -79,26 +70,8 @@ parser combinators turn strings into typed `TokenResult`s; `NamingConventionIngr
 successful parses into `Record(rtype="token", fields={"label": ..., "tokens": [...]})`
 records that a graph-building step can consume.
 
-The local sources are:
-
-- `docs/explanations/point-label-parsing.md`
-- `notebooks/BMS_Point_Naming_Convention.ipynb`
-- `buildingmotif/label_parsing/*`
-- `buildingmotif/ingresses/naming_convention.py`
-- `docs/guides/ingress-bacnet-to-brick.md`
-
-The `BMS_Point_Naming_Convention.ipynb` notebook shows the intended loop:
-
-1. define equipment and point abbreviation dictionaries;
-2. encode the naming convention with `sequence`, `string`, `regex`, `constant`, `maybe`;
-3. run `NamingConventionIngress(CSVIngress(...), custom_parser)`;
-4. inspect `record.fields` token records;
-5. call `dump_failed_labels()` and extend the suffix map by the biggest unparsed groups.
-
-The docs mention "Semantic Graph Synthesis" as a future layer. In the current code, there
-is no universal synthesis API. The practical path is:
-
-`source records -> parser or row mapper -> token records -> custom GraphIngressHandler or TemplateIngress -> model -> validate`
+The example below illustrates one site's grammar. The class constants are
+parser outputs to check against the project's release before asserting them.
 
 ```python
 from buildingmotif.ingresses import CSVIngress, NamingConventionIngress
@@ -201,28 +174,23 @@ from buildingmotif.namespaces import BRICK, RDF, RDFS
 
 BLDG = Namespace("urn:bldg/")
 
+from urllib.parse import quote
+
 def node_id(raw: str) -> str:
-    return (
-        raw.strip()
-        .replace(" ", "_")
-        .replace("/", "_")
-        .replace(":", "_")
-        .replace("-", "_")
-    )
+    return quote(raw, safe="")
 
 def add_point(g: Graph, equip_id: str, point_label: str, point_class):
-    equip = BLDG[node_id(equip_id)]
-    point = BLDG[node_id(point_label)]
-    g.add((equip, RDF.type, BRICK.Equipment))  # replace with the verified equipment class
+    equip = BLDG["equipment/" + node_id(equip_id)]
+    point = BLDG["point/" + node_id(equip_id) + "/" + node_id(point_label)]
     g.add((point, RDF.type, point_class))
     g.add((point, RDFS.label, Literal(point_label)))
     g.add((equip, BRICK.hasPoint, point))
     return point
 ```
 
-The equipment type should come from the parser or another evidence column when possible
-(`VAV`, `AHU`, `FCU`, etc.). Use `brick:Equipment` only as a temporary placeholder and
-expect validation to ask for a more specific class.
+Here `equip_id` is unique within the building and labels are unique per
+equipment. Include a site, controller or object identifier when needed.
+Add a specific equipment type when the source supports it.
 
 ### Custom `GraphIngressHandler` for token records
 
@@ -249,8 +217,9 @@ class TokenRecordToBrick(GraphIngressHandler):
             point_token = tokens[-1]
             equip_token = tokens[-2]
 
-            equip = ns[equip_token["identifier"]]
-            point = ns[node_id(point_token["identifier"])]
+            owner = node_id(equip_token["identifier"])
+            equip = ns["equipment/" + owner]
+            point = ns["point/" + owner + "/" + node_id(point_token["identifier"])]
             equip_class = URIRef(equip_token["type"])
             point_class = URIRef(point_token["type"])
 
@@ -287,18 +256,10 @@ direct point triples are clearer.
 
 ## Non-BMS inputs
 
-If the user gives schedules, submittals, or existing metadata instead of BMS point labels,
-do not force the label parser. Use the same steps:
-
-- enumerate distinct source terms and columns;
-- map them to verified Brick classes;
-- preserve source identifiers;
-- build graph fragments in small batches;
-- validate after each batch.
-
-Parser combinators are best when one compact grammar captures most rows. Hand-written
-mapping code is better when the source is already structured or when each row has explicit
-columns like `equipment`, `point_type`, `units`, and `io_type`.
+Use structured fields directly when they already supply equipment ID,
+point description, units and I/O type. Preserve the original values when
+normalizing whitespace or abbreviations. Verify mappings against the chosen
+vocabulary and retain any unresolved rows for reporting.
 
 For table-like sources, normalize rows into the same internal fields you would have gotten
 from a parser:
@@ -329,5 +290,5 @@ Report mapping decisions in building terms:
   disambiguation."
 - "Verified `brick:Run_Status` exists; `brick:Run_Status_Sensor` does not."
 
-Ask the user when the source does not distinguish sensor vs setpoint, command vs status,
-or physical point vs software point.
+When the distinction affects the requested graph, flag an unresolved sensor versus
+setpoint, command versus status, or physical versus software point.
