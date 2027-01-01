@@ -186,3 +186,39 @@ def test_cached_turtle_preserves_inverse_axioms():
         prepare(turtle=payload, shapes=shapes)
     with pytest.raises(ValueError, match="nonempty"):
         prepare(turtle=b"")
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        ("renumber", "named-statement"),
+        ("other-shape", "unavailable"),
+        ("unnamed", "unavailable"),
+        ("other-statement", "unavailable"),
+        ("duplicate-witness", "unavailable"),
+        ("duplicate-violation", "unavailable"),
+    ],
+)
+def test_constraint_renumbering_requires_unique_named_statement(change, expected):
+    from types import SimpleNamespace
+
+    context = prepare(shapes=device_shapes()).validate(
+        Graph().add((EX.pump, RDF.type, EX.Device))
+    )
+    (violation,) = context.violations
+    failure = SimpleNamespace(
+        focus=violation.focus_node,
+        statement_id=violation.statement_id + int(change == "other-statement"),
+        constraint_id=violation.constraint_id + 1,
+        shape_iri={"other-shape": str(EX.Other), "unnamed": None}.get(
+            change, violation.shape_name
+        ),
+    )
+    context.session = SimpleNamespace(
+        witnesses=lambda: [failure] * (2 if change == "duplicate-witness" else 1)
+    )
+    if change == "duplicate-violation":
+        context._algebra = SimpleNamespace(violations=[violation, violation])
+    for witness in context.witnesses:
+        assert witness.violation_alignment == expected
+        assert (witness.violation is violation) == (expected == "named-statement")

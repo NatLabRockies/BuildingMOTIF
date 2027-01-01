@@ -29,7 +29,7 @@ ranked, gated repairs. Applying one is always the caller's choice.
 import logging
 import re
 import warnings
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from itertools import product
@@ -912,7 +912,7 @@ class RepairWitness:
     # pass. It is the source of validation reasons; witness.summary() remains
     # repair information and is deliberately kept separate.
     violation: Optional["AlgebraicViolation"] = None
-    # "stable-id" for the native (focus, statement_id, constraint_id) join.
+    # See violation_alignment for the matching criteria.
     alignment: str = "unavailable"
 
     @cached_property
@@ -1191,10 +1191,9 @@ class RepairWitness:
     def violation_alignment(self) -> str:
         """How the repair witness was correlated with its validation result.
 
-        pyshifty 0.2.8+ exposes a stable
-        ``(focus, statement_id, constraint_id)`` key on both independently
-        computed results. ``unavailable`` means that key was absent,
-        non-unique, or did not match.
+        "stable-id" means focus, statement and constraint IDs agree.
+        "named-statement" means a unique focus, statement and named shape
+        agree despite local constraint renumbering. Otherwise "unavailable".
         """
         return self.alignment
 
@@ -2327,16 +2326,6 @@ class AlgebraicValidationContext:
             return None
         return (focus, statement_id, constraint_id)
 
-    @cached_property
-    def _violations_by_key(self) -> Dict[Tuple, List[AlgebraicViolation]]:
-        """Native violations indexed by their stable algebraic identity."""
-        grouped: Dict[Tuple, List[AlgebraicViolation]] = defaultdict(list)
-        for violation in self.violations:
-            key = self._correlation_key(violation, "focus_node")
-            if key is not None:
-                grouped[key].append(violation)
-        return dict(grouped)
-
     @staticmethod
     def _shapes_agree(witness: ShiftyFailure, violation: ShapeNamed) -> bool:
         """Cross-check a candidate join against the shape each side names.
@@ -2360,48 +2349,43 @@ class AlgebraicValidationContext:
             return True
         return left == right
 
-    def _violation_for(
-        self,
-        witness: ShiftyFailure,
-    ) -> Tuple[Optional[AlgebraicViolation], str]:
-        """Pair a repair witness with its validation violation.
-
-        The independently computed APIs are joined only by their shared native
-        algebraic identity, and the match is then cross-checked against the
-        shape each side names. A missing, unmatched, non-unique, or
-        shape-inconsistent key is never silently downgraded to positional
-        correlation: the witness keeps its repair information and reports
-        ``violation_alignment == "unavailable"`` instead of borrowing another
-        finding's reasons.
-        """
-        key = self._correlation_key(witness, "focus")
-        if key is not None:
-            matches = self._violations_by_key.get(key, [])
-            if len(matches) == 1 and self._shapes_agree(witness, matches[0]):
-                return matches[0], "stable-id"
-            if len(matches) == 1:
-                logger.debug(
-                    "_violation_for: stable-id join for focus %s matched a "
-                    "violation on a different shape (%s vs %s); reporting the "
-                    "witness unaligned rather than mislabelling it",
-                    getattr(witness, "focus", None),
-                    getattr(witness, "shape_iri", None),
-                    getattr(matches[0], "shape_name", None),
-                )
-        return None, "unavailable"
-
     @cached_property
     def witnesses(self) -> List[RepairWitness]:
-        """The violation horizon: one :class:`RepairWitness` per failing
-        ``(focus, statement)``. Empty iff the graph conforms."""
+        """Align the failures of each statement with their validation reasons.
+
+        Shifty 0.7 can renumber constraints when the same large closure is
+        compiled again for repair. Each violation represents a whole failing
+        statement. Accept a changed constraint ID only for a one-to-one match
+        with the same focus, statement ID and explicit shape IRI on both sides.
+        """
+        by_statement: Dict[Tuple, List[AlgebraicViolation]] = defaultdict(list)
+        for violation in self.violations:
+            key = self._correlation_key(violation, "focus_node")
+            if key is not None:
+                by_statement[key[:2]].append(violation)
+
+        failures = [
+            (w, self._correlation_key(w, "focus")) for w in self.session.witnesses()
+        ]
+        counts = Counter(key[:2] for _, key in failures if key is not None)
         out: List[RepairWitness] = []
-        raw_witnesses = self.session.witnesses()
-        for w in raw_witnesses:
+        for w, key in failures:
             focus = _focus_to_node(w.focus)
-            violation, alignment = self._violation_for(w)
-            out.append(
-                RepairWitness(focus, w, self, violation, alignment)  # type: ignore
-            )
+            match = None
+            alignment = "unavailable"
+            if key is not None and focus is not None and counts[key[:2]] == 1:
+                candidates = by_statement.get(key[:2], [])
+                if len(candidates) == 1 and self._shapes_agree(w, candidates[0]):
+                    candidate = candidates[0]
+                    if candidate.constraint_id == key[2]:
+                        match, alignment = candidate, "stable-id"
+                    elif isinstance(
+                        _engine_term_to_node(getattr(w, "shape_iri", None)), URIRef
+                    ) and isinstance(
+                        _engine_term_to_node(candidate.shape_name), URIRef
+                    ):
+                        match, alignment = candidate, "named-statement"
+            out.append(RepairWitness(focus, w, self, match, alignment))  # type: ignore
         return out
 
     def witnesses_by_focus(self) -> Dict[Optional[URIRef], List[RepairWitness]]:
