@@ -145,9 +145,11 @@ assert len(bad.resolved) == len(bad.introduced) == 1
 assert not base.report.conforms
 ```
 
-Each evaluation starts from the original assertions and reruns inference
-and validation. With a nonempty manifest, all trials reuse one prepared
-validator. With no shapes in the manifest, pyshifty reads shapes from each
+Each call on `base` validates a fresh edit to the original assertions.
+Use `good.after.evaluate(patch)` to [continue from a trial](composition.md).
+The engine validates each candidate in full. Explicit inference runs only
+when you inspect derived facts or their changes. With manifest shapes, all
+descendants reuse one prepared validator. With no shapes in the manifest, pyshifty reads shapes from each
 data graph. Import checks are strict by default. Use
 `model.analyze(error_on_missing_imports=False)` only for intentionally
 partial closures. Missing imports produce warnings. A missing member

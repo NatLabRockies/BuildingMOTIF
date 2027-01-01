@@ -9,7 +9,17 @@ Use BuildingMOTIF to answer whether a physical-system metadata model contains en
 information for an application, explain what is missing, and add only facts supported by
 evidence.
 
-## Storage in v2
+## Public API in v2
+
+Import `Model, Library, Patch, Store` from `buildingmotif`. Start with
+`Model(uri, libraries=[equipment])`. Resolve a definition with `equipment["pump"]`,
+bind shared parameters with `pump.bind(system=system)`, and add a graph with
+`model.add(pump(name=identifier, system=system))`. Use RDFLib terms.
+Compare edits from one `base = model.analyze()`. Continue from `trial.after`.
+Save libraries first with `store.save(library)`, then `store.save(model)`.
+Reads via `store.model(uri)` and `store.library(name)` are detached.
+
+## Live catalog handles in v2
 
 Pass `store=bm` to all catalog lookups and stored constructors. Use
 `in_memory=True` for detached work alongside an open database. Resolve template

@@ -2,11 +2,15 @@
 
 **Opening a BuildingMOTIF handle no longer installs a default database.**
 Each handle owns its SQL catalog, graph store and ontology environment.
-Pass `store=bm` for a stored constructor or lookup. With no open handles,
-constructors create detached objects. During migration a constructor with
-neither `store` nor `in_memory=True` raises while any handle is open.
-This catches old scripts that expected an implicit write. Use `in_memory=True`
-in reusable code that must always run detached.
+Start with [the public API](../tutorials/composition.md). `Model(uri, libraries=[...])`
+always creates a detached model. Opening a `Store` leaves constructor defaults
+alone. Save with `store.save(obj)` and read independent snapshots with
+`store.model(uri)` and `store.library(name)`.
+
+For live catalog objects, use `store=bm` explicitly. A legacy `BuildingMOTIF`
+handle keeps the migration guard active until it closes. While one is open,
+old factory calls such as `Model.create(uri)` need either `store=bm` or
+`in_memory=True` to catch scripts that expected an implicit write.
 
 | Previous code | v2 |
 |---|---|
@@ -18,9 +22,9 @@ in reusable code that must always run detached.
 | `Library.from_directory(path)` for a catalog | `Library.from_directory(path, store=bm)` |
 | `Library.from_ontology(graph)` for catalog imports | `Library.from_ontology(graph, store=bm)` |
 | `Template.load(id)`, `ShapeCollection.load(id)` | `Template.load(id, store=bm)`, `ShapeCollection.load(id, store=bm)` |
-| `template.evaluate(bindings)` | `partial = template.substitute(bindings)` and `partial.to_graph()` when complete |
+| `template.evaluate(bindings)` | `template.bind(bindings)` for a partial template or `template(bindings)` for a graph |
 | `compiled.graph` | `compiled.asserted`, `compiled.inferred`, `compiled.shapes` or `compiled.union` |
-| `proposal.advance()` | `trial = base.evaluate(proposal.patch)` or `next_base = proposal.patch.apply(model).analyze()` |
+| `proposal.advance()` | `trial = base.evaluate(proposal.patch)` then `next_base = trial.after` |
 
 ## Work in memory and save once
 

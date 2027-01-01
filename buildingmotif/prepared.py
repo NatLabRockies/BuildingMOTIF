@@ -1,10 +1,12 @@
 """Reusable pyshifty validation for a fixed library or shapes snapshot."""
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, List, Optional
 
 from rdflib import Graph
 from rdflib.graph import ReadOnlyGraphAggregate
+from rdflib.namespace import NamespaceManager
 
 from buildingmotif.dataclasses.algebraic_validation import (
     AlgebraicValidationContext,
@@ -54,7 +56,6 @@ class PreparedValidation:
             raise ValueError("Preparation requires a nonempty shapes graph")
         self._shapes = ReadOnlyGraphAggregate([snapshot])
         self._input = _shifty_shapes_input(snapshot)
-        self._validator = require_shifty().PreparedValidator(self._input)
         # Validation suppresses redundant Brick inverse axioms so an inferred
         # isPointOf cannot break a hasPoint template. Explicit inference must
         # still see those axioms. Keep the original rules for that case.
@@ -63,6 +64,15 @@ class PreparedValidation:
             if len(snapshot) == len(shapes)
             else _shifty_shapes_input(shapes)
         )
+
+    @cached_property
+    def _validator(self):
+        return require_shifty().PreparedValidator(self._input)
+
+    @cached_property
+    def _engine_namespaces(self) -> NamespaceManager:
+        """Parse the serialized diagnostic prefixes once across related validations."""
+        return Graph().parse(data=self._input, format="turtle").namespace_manager
 
     def infer(self, graph: Graph) -> InferenceResult:
         """Apply the snapshot's SHACL rules without validation or repair."""
@@ -100,7 +110,10 @@ def prepare(
     manifest's import-depth choices and missing-import checks.
     """
     if manifest is not None and shapes is None:
-        return PreparedValidation(manifest.shapes_graph())
-    if shapes is not None and manifest is None:
-        return PreparedValidation(shapes)
-    raise ValueError("Supply exactly one of shapes or manifest")
+        shapes = manifest.shapes_graph()
+    elif shapes is None or manifest is not None:
+        raise ValueError("Supply exactly one of shapes or manifest")
+    prepared = PreparedValidation(shapes)
+    # Explicit preparation still compiles eagerly and reports invalid shapes here.
+    _ = prepared._validator
+    return prepared

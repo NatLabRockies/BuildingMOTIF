@@ -32,7 +32,7 @@ def _validate_uri(uri: str):
         )
 
 
-@dataclass
+@dataclass(init=False)
 class Model:
     """A set of assertions and its manifest, optionally backed by a store."""
 
@@ -44,6 +44,29 @@ class Model:
     _manifest_id: Optional[int]
     # Shared only by forks. RDF blank node labels are local to this family.
     _scope: object = field(default_factory=object, compare=False, repr=False)
+
+    def __init__(
+        self, uri: str, description: str = "", *, libraries: Iterable["Library"] = ()
+    ):
+        """Create a detached ontology, independent of any open store."""
+        _validate_uri(uri)
+        g = rdflib.Graph()
+        g.add((rdflib.URIRef(uri), rdflib.RDF.type, rdflib.OWL.Ontology))
+        if description:
+            g.add(
+                (
+                    rdflib.URIRef(uri),
+                    rdflib.RDFS.comment,
+                    rdflib.Literal(description, datatype=rdflib.XSD.string),
+                )
+            )
+        self._name = str(uri)
+        self._description = description
+        self._id = self._bm = self._manifest_id = None
+        self._scope = object()
+        self._graph = g
+        if libraries:
+            self.manifest.add(libraries)
 
     @classmethod
     def create(
@@ -63,7 +86,7 @@ class Model:
             ``rdflib.Namespace`` such as ``Namespace("urn:bldg/")``.
         :type uri: str
         :param store: write into this explicit store. Without a store this
-            creates a detached model. If another handle is open, choose
+            creates a detached model. If a legacy BuildingMOTIF handle is open, choose
             store or in_memory explicitly to avoid a lost legacy write.
         :param in_memory: create independent graphs without accessing a store
         :param description: new model description
@@ -94,18 +117,17 @@ class Model:
         if uri is None:
             raise TypeError("Model.create() missing required argument 'uri'")
 
-        _validate_uri(uri)
-        g = rdflib.Graph()
-        g.add((rdflib.URIRef(uri), rdflib.RDF.type, rdflib.OWL.Ontology))
-        if description:
-            g.add(
-                (
-                    rdflib.URIRef(uri),
-                    rdflib.RDFS.comment,
-                    rdflib.Literal(description, datatype=rdflib.XSD.string),
-                )
-            )
-        return cls.from_graph(g, in_memory=in_memory, store=store)
+        model = cls(uri, description)
+        bm = creation_store(store, in_memory)
+        if bm is not None:
+            model._insert(bm, model._graph)
+        return model
+
+    def _insert(self, store: "BuildingMOTIF", graph: rdflib.Graph) -> None:
+        """Initialize a newly constructed model in the given catalog."""
+        row = store.table_connection.create_db_model(self.name, self.description)
+        self._graph = store.graph_connection.create_graph(row.graph_id, graph)
+        self._bm, self._id, self._manifest_id = store, row.id, row.manifest_id
 
     @classmethod
     def from_graph(
@@ -128,29 +150,18 @@ class Model:
         name = graph.value(predicate=rdflib.RDF.type, object=rdflib.OWL.Ontology)
         if name is None:
             raise ValueError("Graph does not contain an ontology declaration")
-        _validate_uri(name)
 
         # the 'description' is the rdfs:comment of the ontology
         description = graph.value(name, rdflib.RDFS.comment)
         description = str(description) if description is not None else ""
 
+        model = cls(str(name), description)
         bm = creation_store(store, in_memory)
         if bm is None:
-            return cls(None, str(name), description, copy_graph(graph), None, None)
-
-        db_model = bm.table_connection.create_db_model(name, description)
-
-        graph = bm.graph_connection.create_graph(db_model.graph_id, graph)
-
-        # below, we normalize the name to a string so it matches the database type
-        return cls(
-            _id=db_model.id,
-            _name=str(db_model.name),
-            _description=db_model.description,
-            _graph=graph,
-            _bm=bm,
-            _manifest_id=db_model.manifest_id,
-        )
+            model._graph = copy_graph(graph)
+        else:
+            model._insert(bm, graph)
+        return model
 
     @classmethod
     def from_file(
@@ -201,16 +212,10 @@ class Model:
             db_model = bm.table_connection.get_db_model_by_name(name)
         else:
             raise ValueError("Model.load() needs either id or name")
-        graph = bm.graph_connection.get_graph(db_model.graph_id)
-
-        return cls(
-            _id=db_model.id,
-            _name=db_model.name,
-            _description=db_model.description,
-            _graph=graph,
-            _bm=bm,
-            _manifest_id=db_model.manifest_id,
-        )
+        model = cls(db_model.name, db_model.description)
+        model._graph = bm.graph_connection.get_graph(db_model.graph_id)
+        model._bm, model._id, model._manifest_id = bm, db_model.id, db_model.manifest_id
+        return model
 
     @property
     def id(self) -> Optional[int]:
@@ -245,6 +250,21 @@ class Model:
                 self._id, new_description
             )
         self._description = new_description
+
+    def add(self, *items: Union[rdflib.Graph, Triple]) -> None:
+        """Assert graphs and/or RDF triples in this model."""
+        for item in items:
+            if not isinstance(item, rdflib.Graph) and not (
+                isinstance(item, tuple)
+                and len(item) == 3
+                and all(isinstance(n, rdflib.term.Node) for n in item)
+            ):
+                raise TypeError("Expected an RDF graph or triple")
+        for item in items:
+            if isinstance(item, rdflib.Graph):
+                self.add_graph(item)
+            else:
+                self.add_triples(item)
 
     def add_triples(self, *triples: Triple) -> None:
         """Add the given triples to the model.
@@ -293,15 +313,9 @@ class Model:
 
         Stored template dependencies are inlined into independent definitions.
         """
-        fork = Model(
-            None,
-            self.name,
-            self.description,
-            copy_graph(self.graph),
-            None,
-            None,
-            self._scope,
-        )
+        fork = Model(self.name, self.description)
+        fork._graph = copy_graph(self.graph)
+        fork._scope = self._scope
         for source in self.manifest._loaded_libraries():
             fork.manifest.add(source.resolve())
         return fork
@@ -346,6 +360,10 @@ class Model:
         result.manifest.add(members, import_depth=0)
         return result
 
+    def apply(self, patch: "Patch") -> "Model":
+        """Return a detached fork with the patch applied."""
+        return patch.apply(self)
+
     def diff(self, other: "Model") -> "Patch":
         """Return the assertion edits from this snapshot to another."""
         from buildingmotif.dataclasses.patch import Patch, _Context
@@ -370,8 +388,6 @@ class Model:
         """Snapshot assertions and libraries for repeated pyshifty trials."""
         from buildingmotif.analysis import Analysis
 
-        if self._default_engine != "pyshifty":
-            raise ValueError("Model.analyze requires the pyshifty backend")
         return Analysis(self, error_on_missing_imports=error_on_missing_imports)
 
     def infer(self, *, error_on_missing_imports: bool = True) -> "InferenceResult":

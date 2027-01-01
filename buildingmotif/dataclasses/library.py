@@ -32,7 +32,7 @@ class Library:
     """A named collection of shapes and templates, optionally stored.
 
     Pass store=bm to register a library in a catalog. Without a store,
-    constructors operate locally. When any handle is open, choose store=bm
+    constructors operate locally. When a legacy BuildingMOTIF handle is open, choose store=bm
     or in_memory=True explicitly.
     """
 
@@ -938,6 +938,14 @@ class Library:
         db_library = self._bm.table_connection.get_db_library(self._id)
 
         return ShapeCollection.load(db_library.shape_collection.id, store=self._bm)
+
+    def __getitem__(self, name: str) -> Template:
+        """Look up an independent template with its dependencies expanded."""
+        try:
+            template = self.get_template_by_name(name)
+        except TemplateNotFound as exc:
+            raise KeyError(name) from exc
+        return template._expanded()
 
     def get_template_by_name(self, name: str) -> Template:
         """Get template by name from library.

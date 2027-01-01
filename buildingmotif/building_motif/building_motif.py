@@ -1,7 +1,7 @@
 import logging
 import os
 from pathlib import Path
-from typing import Iterable, Optional, Union
+from typing import TYPE_CHECKING, Iterable, Optional, Self, Union
 from weakref import WeakSet
 
 from rdflib import Graph
@@ -19,6 +19,9 @@ from buildingmotif.database.utils import (
 from buildingmotif.namespaces import bind_prefixes
 from buildingmotif.ontology_environment import OntologyEnvironment
 from buildingmotif.shacl import DEFAULT_SHACL_ENGINE, normalize_shacl_engine
+
+if TYPE_CHECKING:
+    from buildingmotif.dataclasses import Library, Model
 
 # Migration guard only. This never selects a store for a computation or write.
 _open_stores: WeakSet["BuildingMOTIF"] = WeakSet()
@@ -49,6 +52,8 @@ def require_store(store: Optional["BuildingMOTIF"]) -> "BuildingMOTIF":
 
 class BuildingMOTIF:
     """Manages BuildingMOTIF data classes."""
+
+    _guard_implicit_writes = True
 
     def __init__(
         self,
@@ -154,7 +159,8 @@ class BuildingMOTIF:
 
             self._knowledge = KnowledgeService.local(self, knowledge_index_path)
 
-        _open_stores.add(self)
+        if self._guard_implicit_writes:
+            _open_stores.add(self)
 
     @property
     def has_knowledge(self) -> bool:
@@ -314,7 +320,7 @@ class BuildingMOTIF:
         live_ids = self.table_connection.get_all_graph_ids()
         return self.graph_connection.collect_garbage(live_ids)
 
-    def __enter__(self) -> "BuildingMOTIF":
+    def __enter__(self) -> Self:
         """Enter a BuildingMOTIF session.
 
         Using the instance as a context manager ties the SQL side of the two
@@ -390,3 +396,25 @@ class BuildingMOTIF:
                     self.engine.dispose()
                     self.closed = True
                     _open_stores.discard(self)
+
+
+class Store(BuildingMOTIF):
+    """Explicit persistence. Reads return detached objects, even within a transaction."""
+
+    _guard_implicit_writes = False
+
+    def save(self, obj: Union["Model", "Library"]) -> None:
+        """Insert a new library or model. Save manifest libraries first."""
+        obj.save(store=self)
+
+    def model(self, uri: str) -> "Model":
+        """Read an independent model with a snapshot of its manifest libraries."""
+        from buildingmotif.dataclasses import Model
+
+        return Model.load(name=str(uri), store=self).fork()
+
+    def library(self, name: str) -> "Library":
+        """Read a library with all template dependencies resolved."""
+        from buildingmotif.dataclasses import Library
+
+        return Library.by_name(name, store=self).resolve()

@@ -1,11 +1,12 @@
 """Full revalidation of independent edits against one prepared baseline."""
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Optional
 
 from rdflib import Graph
-from rdflib.namespace import NamespaceManager
 from rdflib.term import Node
 
 from buildingmotif.dataclasses import Library, Model, Patch
@@ -19,7 +20,7 @@ from buildingmotif.dataclasses.algebraic_validation import (
     _obligation_path,
 )
 from buildingmotif.dataclasses.patch import _Context
-from buildingmotif.prepared import InferenceResult, _infer, prepare
+from buildingmotif.prepared import InferenceResult, PreparedValidation, _infer
 from buildingmotif.utils import copy_graph
 
 
@@ -45,14 +46,35 @@ class Report:
     findings: tuple[Finding, ...]
 
 
-def _report(
-    context: AlgebraicValidationContext, namespaces: NamespaceManager
-) -> Report:
+def _constraint_definition(constraint: object) -> str:
+    """Expand native @N references and stabilize unordered class tests.
+
+    pyshifty may lower the same union or intersection in any order. Only
+    reorder homogeneous groups of class tests, never paths or literal text.
+    """
+    definition = getattr(constraint, "definition", "")
+    if "instance of " not in definition or '"' in definition or "'" in definition:
+        return definition
+
+    def ordered(match: re.Match[str]) -> str:
+        group = match.group(1)
+        for sep in (" or ", " and "):
+            parts = group.split(sep)
+            if len(parts) > 1 and all(
+                re.fullmatch(r"(?:not an )?instance of [^()\s]+", p) for p in parts
+            ):
+                return "(" + sep.join(sorted(parts)) + ")"
+        return match.group()
+
+    return re.sub(r"\(([^()]+)\)", ordered, definition)
+
+
+def _findings(context: AlgebraicValidationContext) -> tuple[Finding, ...]:
     findings = []
     for v in context.violations:
         for reason in v.reasons or [None]:
             path, expression = _obligation_path(
-                getattr(reason, "path", None), namespaces
+                getattr(reason, "path", None), context._engine_namespaces
             )
             constraint = getattr(reason, "constraint", None)
             findings.append(
@@ -60,7 +82,7 @@ def _report(
                     focus=_engine_term_to_node(v.focus_node),
                     shape=str(v.shape_name) if v.shape_name else None,
                     constraint_kind=str(getattr(reason, "constraint_kind", "")),
-                    constraint=getattr(constraint, "render", ""),
+                    constraint=_constraint_definition(constraint),
                     path=path,
                     path_expression=expression,
                     value=_engine_term_to_node(getattr(reason, "value", None)),
@@ -73,7 +95,7 @@ def _report(
                     _violation=v,
                 )
             )
-    return Report(context.conforms, tuple(findings))
+    return tuple(findings)
 
 
 @dataclass(frozen=True)
@@ -81,12 +103,21 @@ class Trial:
     """Effective edits and their consequences. Remaining excludes new findings."""
 
     asserted_delta: Patch
-    inferred_delta: Patch
     noops: Patch
-    report: Report
+    _before: "Analysis" = field(repr=False)
+    after: "Analysis"
     resolved: tuple[Finding, ...]
     introduced: tuple[Finding, ...]
     remaining: tuple[Finding, ...]
+
+    @property
+    def report(self) -> Report:
+        return self.after.report
+
+    @cached_property
+    def inferred_delta(self) -> Patch:
+        before, after = self._before._facts.inferred, self.after._facts.inferred
+        return self._before._delta(after - before, before - after)
 
     @property
     def is_progress(self) -> bool:
@@ -101,52 +132,96 @@ class Trial:
         return self.report.conforms
 
 
+@dataclass(frozen=True)
+class _Environment:
+    """Shared by a baseline and its descendants, without retaining their history."""
+
+    context: _Context
+    scope: object
+    shapes: Graph
+
+    @cached_property
+    def prepared(self) -> Optional[PreparedValidation]:
+        return PreparedValidation(self.shapes) if len(self.shapes) else None
+
+
 class Analysis:
-    """One pyshifty baseline. Each trial starts from the original assertions."""
+    """An assertion snapshot with independently lazy validation, inference and repairs."""
 
     def __init__(self, model: Model, *, error_on_missing_imports: bool = True):
-        self._scope = model._scope
-        self._context = _Context.capture(model)
-        shapes = model.manifest.shapes_graph(error_on_missing=error_on_missing_imports)
-        self._prepared = prepare(shapes=shapes) if len(shapes) else None
-        self._facts, self._validation = self._run(model.graph)
-        self.report = _report(self._validation, self._validation._engine_namespaces)
-
-    def _run(self, graph: Graph) -> tuple[InferenceResult, AlgebraicValidationContext]:
-        # Validate asserted data with the engine's own inference. Feeding an
-        # old closure back in would leave retracted consequences in the trial.
-        if self._prepared is not None:
-            return self._prepared.infer(graph), self._prepared.validate(graph)
-        return _infer(graph, None), AlgebraicValidationContext(
-            [], Graph(), copy_graph(graph), None
+        if model._default_engine != "pyshifty":
+            raise ValueError("Model.analyze requires the pyshifty backend")
+        self._env = _Environment(
+            _Context.capture(model),
+            model._scope,
+            model.manifest.shapes_graph(error_on_missing=error_on_missing_imports),
         )
+        self._graph = copy_graph(model.graph)
+
+    @property
+    def asserted(self) -> Graph:
+        """A fresh copy, so callers cannot change later trials."""
+        return copy_graph(self._graph)
+
+    @property
+    def shapes(self) -> Graph:
+        return copy_graph(self._env.shapes)
+
+    @cached_property
+    def _facts(self) -> InferenceResult:
+        prepared = self._env.prepared
+        return prepared.infer(self._graph) if prepared else _infer(self._graph, None)
+
+    @property
+    def facts(self) -> InferenceResult:
+        return InferenceResult(self.asserted, self.inferred)
+
+    @property
+    def inferred(self) -> Graph:
+        return copy_graph(self._facts.inferred)
+
+    @property
+    def closure(self) -> Graph:
+        return self._facts.closure
+
+    @cached_property
+    def _validation(self) -> AlgebraicValidationContext:
+        # Validate assertions directly. The engine runs its own inference.
+        prepared = self._env.prepared
+        if prepared is not None:
+            return prepared.validate(self._graph)
+        return AlgebraicValidationContext([], Graph(), self.asserted, None)
+
+    @cached_property
+    def report(self) -> Report:
+        return Report(self._validation.conforms, self._validation.findings)
+
+    @property
+    def conforms(self) -> bool:
+        return self._validation.conforms
+
+    @property
+    def findings(self) -> tuple[Finding, ...]:
+        return self.report.findings
 
     def _delta(self, add: Graph, remove: Graph) -> Patch:
-        return Patch(add, remove, _context=self._context, _scope=self._scope)
+        return Patch(add, remove, _context=self._env.context, _scope=self._env.scope)
 
     def evaluate(self, patch: Patch) -> Trial:
-        """Recompute both inference and validation, without creating a repair session."""
-        before = self._facts.asserted
-        patch._check(before, self._context, self._scope)
+        """Validate a fresh branch. Derived edits are computed on demand."""
+        before = self._graph
+        patch._check(before, self._env.context, self._env.scope)
         asserted = self._delta(patch.add - before, patch.remove & before)
         noops = self._delta(patch.add & before, patch.remove - before)
-        graph = copy_graph(before)
-        graph -= asserted.remove
-        graph += asserted.add
-        facts, validation = self._run(graph)
-        inferred = self._delta(
-            facts.inferred - self._facts.inferred, self._facts.inferred - facts.inferred
-        )
-        namespaces = (
-            self._validation._engine_namespaces
-            if self._prepared
-            else validation._engine_namespaces
-        )
-        report = _report(validation, namespaces)
+        after = Analysis.__new__(Analysis)
+        after._env = self._env
+        after._graph = self.asserted
+        after._graph -= asserted.remove
+        after._graph += asserted.add
         # Keep the actual instances (and their diagnostics) from each side.
         unmatched = Counter(self.report.findings)
         remaining, introduced = [], []
-        for finding in report.findings:
+        for finding in after.findings:
             if unmatched[finding]:
                 remaining.append(finding)
                 unmatched[finding] -= 1
@@ -159,9 +234,9 @@ class Analysis:
                 unmatched[finding] -= 1
         return Trial(
             asserted,
-            inferred,
             noops,
-            report,
+            self,
+            after,
             tuple(resolved),
             tuple(introduced),
             tuple(remaining),
@@ -198,6 +273,6 @@ class Analysis:
         )
         proposals = engine.propose(witness, limit=limit)
         for proposal in proposals:
-            proposal._context = self._context
-            proposal._scope = self._scope
+            proposal._context = self._env.context
+            proposal._scope = self._env.scope
         return proposals

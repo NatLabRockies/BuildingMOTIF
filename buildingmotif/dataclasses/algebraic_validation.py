@@ -58,6 +58,7 @@ from buildingmotif.shacl import _shifty_data_input, _shifty_shapes_input, requir
 from buildingmotif.utils import copy_graph, replace_nodes
 
 if TYPE_CHECKING:
+    from buildingmotif.analysis import Finding
     from buildingmotif.dataclasses import Library, Model, ShapeCollection, Template
     from buildingmotif.dataclasses.patch import Patch, _Context
     from buildingmotif.prepared import PreparedValidation
@@ -2105,8 +2106,17 @@ class AlgebraicValidationContext:
         return repair.RepairSession(shapes, self.data_graph)
 
     @cached_property
+    def findings(self) -> tuple["Finding", ...]:
+        """The same per-reason findings used by analysis and trials."""
+        from buildingmotif.analysis import _findings
+
+        return _findings(self)
+
+    @cached_property
     def _engine_namespaces(self) -> NamespaceManager:
         """The exact prefix bindings used for the engine's diagnostic paths."""
+        if self._prepared is not None:
+            return self._prepared._engine_namespaces
         shapes = self._shapes_input
         if shapes is None:
             shapes = _shifty_shapes_input(self.data_graph)

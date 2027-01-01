@@ -210,6 +210,7 @@ class _VF2SemanticMatcher(DiGraphMatcher):
         super().__init__(
             rdflib_to_networkx_digraph(T) if T_digraph is None else T_digraph,
             rdflib_to_networkx_digraph(G),
+            edge_match=self._predicates_match,
         )
         self.ontology = ontology
         self._cache = _ontology_lookup_cache()
@@ -217,12 +218,27 @@ class _VF2SemanticMatcher(DiGraphMatcher):
             T, G, ontology, self._cache
         )
 
+    def _predicates_match(self, data: dict, pattern: dict) -> bool:
+        # NetworkX groups all RDF predicates on the same pair into one edge.
+        # Check them before deduplicating matches by their building nodes.
+        actual = {p for _, p, _ in data["triples"]}
+        for _, expected, _ in pattern["triples"]:
+            if expected in actual or str(expected).startswith(PARAM):
+                continue
+            if not any(
+                expected in self._cache.superproperties(p, self.ontology)
+                for p in actual
+            ):
+                return False
+        return True
+
     def semantic_feasibility(self, g1: Node, g2: Node) -> bool:
         """
         Returns true if the two nodes are semantically feasible to be matched.
         """
-        val = self._semantic_feasibility(g1, g2)
-        return val
+        return self._semantic_feasibility(g1, g2) and super().semantic_feasibility(
+            g1, g2
+        )
 
 
 def generate_all_subgraphs(T: Graph) -> Generator[Graph, None, None]:
@@ -259,8 +275,9 @@ def digraph_to_rdflib(digraph: nx.DiGraph) -> Graph:
     :rtype: Graph
     """
     g = Graph()
-    for s, o, pdict in digraph.edges(data=True):
-        g.add((s, pdict["triples"][0][1], o))
+    for _, _, edge in digraph.edges(data=True):
+        for triple in edge["triples"]:
+            g.add(triple)
     return g
 
 

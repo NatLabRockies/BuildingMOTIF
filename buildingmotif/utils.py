@@ -187,15 +187,12 @@ def replace_nodes(g: Graph, replace: Dict[Node, Node]) -> None:
     :param replace: dict mapping old nodes to new nodes
     :type replace: Dict[Node, Node]
     """
-    for s, p, o in g.triples((None, None, None)):
-        g.remove((s, p, o))
-        if s in replace:
-            s = replace[s]
-        if p in replace:
-            p = replace[p]
-        if o in replace:
-            o = replace[o]
-        g.add((s, p, o))
+    # Apply replacements simultaneously. A swap must not rewrite a triple twice.
+    affected = [t for t in g if any(n in replace for n in t)]
+    for triple in affected:
+        g.remove(triple)
+    for s, p, o in affected:
+        g.add((replace.get(s, s), replace.get(p, p), replace.get(o, o)))
 
 
 def get_ontology_files(directory: Path, recursive: bool = True) -> List[Path]:

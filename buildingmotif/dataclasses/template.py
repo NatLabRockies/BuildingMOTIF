@@ -2,6 +2,7 @@ import csv
 import logging
 import warnings
 from collections import Counter
+from collections.abc import Mapping as ParameterMap
 from copy import copy
 from dataclasses import dataclass, field
 from io import BytesIO, StringIO
@@ -14,6 +15,7 @@ from typing import (
     Generator,
     Iterable,
     List,
+    NamedTuple,
     Optional,
     Set,
     Tuple,
@@ -56,6 +58,14 @@ class IncompleteTemplateError(ValueError):
             f"Template '{template_name}' cannot be turned into a graph: "
             f"unbound parameter(s) {', '.join(sorted(self.missing))}"
         )
+
+
+class TemplateMatch(NamedTuple):
+    """Existing bindings, the matching subgraph and any partially bound template."""
+
+    bindings: Dict[str, Node]
+    graph: rdflib.Graph
+    remaining: Optional["Template"]
 
 
 @dataclass
@@ -668,6 +678,102 @@ class Template:
 
         return templ
 
+    @property
+    def required(self) -> Set[str]:
+        """Parameters still needed to produce a concrete graph."""
+        return self.missing_parameters
+
+    def _expanded(self) -> "Template":
+        if self._bm is not None:
+            return self.resolve()
+        return (
+            self.inline_dependencies() if self._dependencies else self.in_memory_copy()
+        )
+
+    def bind(
+        self, bindings: Optional[ParameterMap[str, Node]] = None, /, **kwargs: Node
+    ) -> "Template":
+        """Return a reusable partial template. Use a mapping for non-identifier keys."""
+        values = dict(bindings or {})
+        if values.keys() & kwargs.keys():
+            raise ValueError("Duplicate parameter binding")
+        values.update(kwargs)
+        result = self._expanded()
+        unknown = values.keys() - result.parameters
+        if unknown:
+            raise ValueError(f"Unknown parameters: {sorted(unknown)}")
+        if not all(isinstance(v, Node) for v in values.values()):
+            raise TypeError("Bindings must be RDF terms")
+        replace_nodes(result.body, {PARAM[k]: v for k, v in values.items()})
+        result.optional_args = [
+            arg for arg in result.optional_args if arg not in values
+        ]
+        return result
+
+    def __call__(
+        self, bindings: Optional[ParameterMap[str, Node]] = None, /, **kwargs: Node
+    ) -> rdflib.Graph:
+        """Instantiate a graph, rejecting unbound required parameters."""
+        return self.bind(bindings, **kwargs)._finish_graph()
+
+    def rename(self, names: ParameterMap[str, str]) -> "Template":
+        """Simultaneously rename parameters, rejecting accidental merges."""
+        result = self._expanded()
+        params = result.parameters
+        if unknown := names.keys() - params:
+            raise ValueError(f"Unknown parameters: {sorted(unknown)}")
+        if any(not isinstance(n, str) or not n for n in names.values()):
+            raise ValueError("Expected nonempty parameter names")
+        if len({names.get(n, n) for n in params}) != len(params):
+            raise ValueError("Parameter name collision")
+        replace_nodes(result.body, {PARAM[k]: PARAM[v] for k, v in names.items()})
+        result.optional_args = [names.get(arg, arg) for arg in result.optional_args]
+        return result
+
+    def join(
+        self, other: "Template", *, on: ParameterMap[str, str], prefix: str = ""
+    ) -> "Template":
+        """Identify left parameters with right ones. Prefix all other right names."""
+        left = self._expanded()
+        right = other._expanded()
+        if not on.keys() <= left.parameters or not set(on.values()) <= right.parameters:
+            raise ValueError("Unknown join parameter")
+        names = {v: k for k, v in on.items()}
+        if len(names) != len(on):
+            raise ValueError(
+                "A right parameter cannot join to multiple left parameters"
+            )
+        for param in right.parameters - names.keys():
+            target = f"{prefix}_{param}" if prefix else param
+            if target in left.parameters:
+                raise ValueError(
+                    f"Parameter name collision: {target}. Specify on or prefix"
+                )
+            names[param] = target
+        right = right.rename(names)
+        required = left.required | right.required
+        left.body += right.body
+        left.optional_args = sorted(left.parameters - required)
+        return left
+
+    def match(
+        self, model: Model, *ontologies: rdflib.Graph
+    ) -> Generator[TemplateMatch, None, None]:
+        """Recognize full and partial matches, keyed like bind and __call__."""
+        template = self._expanded()
+        if not ontologies:
+            ontologies = (
+                model.manifest.shapes_graph(),
+                template.defining_library.get_shape_collection().graph,
+            )
+        for mapping, graph, remaining in template.find_subgraphs(model, *ontologies):
+            bindings = {
+                _strip_param(param): node
+                for node, param in mapping.items()
+                if str(param).startswith(PARAM)
+            }
+            yield TemplateMatch(bindings, graph, remaining)
+
     def substitute(
         self,
         bindings: Dict[str, Node],
@@ -751,6 +857,14 @@ class Template:
         :return: the graph this template evaluates to
         :rtype: rdflib.Graph
         """
+        return self.in_memory_copy()._finish_graph(namespaces, require_optional_args)
+
+    def _finish_graph(
+        self,
+        namespaces: Optional[Dict[str, rdflib.Namespace]] = None,
+        require_optional_args: bool = False,
+    ) -> rdflib.Graph:
+        """Finish a private instance, preserving any caller-supplied blank nodes."""
         if require_optional_args:
             unbound = self.parameters
         else:
@@ -758,18 +872,17 @@ class Template:
         if unbound:
             raise IncompleteTemplateError(self.name, unbound)
 
-        templ = self.in_memory_copy()
-        bind_prefixes(templ.body)
+        bind_prefixes(self.body)
         if namespaces:
             for prefix, namespace in namespaces.items():
-                templ.body.bind(prefix, namespace)
+                self.body.bind(prefix, namespace)
         if not require_optional_args:
             # remove all triples that touch optional args that are still unbound;
             # bound ones are no longer parameters, so intersecting with
             # `parameters` is exactly "optional and still unbound"
-            for arg in set(templ.optional_args) & templ.parameters:
-                remove_triples_with_node(templ.body, PARAM[arg])
-        return templ.body
+            for arg in set(self.optional_args) & self.parameters:
+                remove_triples_with_node(self.body, PARAM[arg])
+        return self.body
 
     def instantiate_rows(
         self, rows: Iterable[Tuple[object, Dict[str, Node]]]

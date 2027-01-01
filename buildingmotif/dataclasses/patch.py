@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING, Optional
 
 from rdflib import BNode, Graph
 from rdflib.graph import ReadOnlyGraphAggregate
+from rdflib.term import Node
 
-from buildingmotif.utils import copy_graph
+from buildingmotif.utils import Triple, copy_graph
 
 if TYPE_CHECKING:
     from buildingmotif.dataclasses.model import Model
@@ -36,39 +37,122 @@ class _Context:
             raise ValueError("Different manifest membership or library content")
 
 
-@dataclass(frozen=True, eq=False)
+class _Changes(ReadOnlyGraphAggregate):
+    """Keep the graph API of patch.add/remove while supporting chained calls."""
+
+    def __init__(self, patch: "Patch", adding: bool):
+        super().__init__([patch._add if adding else patch._remove])
+        self._patch = patch
+        self._adding = adding
+
+    def __call__(self, *args: Graph | Triple | Node) -> "Patch":
+        if len(args) == 1 and isinstance(args[0], Graph):
+            graph = args[0]
+        else:
+            triple = args[0] if len(args) == 1 and isinstance(args[0], tuple) else args
+            if len(triple) != 3 or not all(isinstance(n, Node) for n in triple):
+                raise TypeError("Expected an RDF graph or triple")
+            graph = Graph().add(triple)
+        change = Patch(add=graph) if self._adding else Patch(remove=graph)
+        if not self._patch and self._patch._context is None:
+            return change
+        return self._patch._combine(change, sequential=False)
+
+
+class _Side:
+    def __init__(self, adding: bool):
+        self.adding = adding
+
+    def __get__(self, instance: Optional["Patch"], owner: type["Patch"]) -> _Changes:
+        return _Changes(owner() if instance is None else instance, self.adding)
+
+
+@dataclass(frozen=True, eq=False, init=False)
 class Patch:
-    """Add and remove triples simultaneously. Neither input graph is retained.
+    """Simultaneous assertion changes. Use then() for ordered edits.
 
     A hand-authored patch is portable. Use Model.diff for references to
     existing blank nodes or to pin the model URI and reasoning context.
     """
 
-    add: Graph = field(default_factory=Graph)
-    remove: Graph = field(default_factory=Graph)
-    _context: Optional[_Context] = field(default=None, repr=False, kw_only=True)
-    _scope: Optional[object] = field(default=None, repr=False, kw_only=True)
+    add = _Side(True)
+    remove = _Side(False)
+    _add: Graph
+    _remove: Graph
+    _context: Optional[_Context] = field(repr=False)
+    _scope: Optional[object] = field(repr=False)
 
-    def __post_init__(self):
-        if any(t in self.remove for t in self.add):
+    def __init__(
+        self,
+        add: Optional[Graph] = None,
+        remove: Optional[Graph] = None,
+        *,
+        _context: Optional[_Context] = None,
+        _scope: Optional[object] = None
+    ):
+        if add is not None and remove is not None and any(t in remove for t in add):
             raise ValueError("Cannot add and remove the same triple")
-        for side in ("add", "remove"):
-            graph = copy_graph(getattr(self, side))
-            object.__setattr__(self, side, ReadOnlyGraphAggregate([graph]))
+        object.__setattr__(
+            self, "_add", copy_graph(add) if add is not None else Graph()
+        )
+        object.__setattr__(
+            self, "_remove", copy_graph(remove) if remove is not None else Graph()
+        )
+        object.__setattr__(self, "_context", _context)
+        object.__setattr__(self, "_scope", _scope)
 
     def __bool__(self) -> bool:
-        return bool(self.add or self.remove)
+        return bool(self._add or self._remove)
 
-    def _check(self, graph: Graph, context: _Context, scope: object) -> None:
-        if self._context is not None:
-            self._context.check(context)
-        nodes = {
+    @classmethod
+    def replace(cls, subject: Node, predicate: Node, old: Node, new: Node) -> "Patch":
+        """Remove one exact assertion and add its replacement."""
+        return cls.remove(subject, predicate, old).add(subject, predicate, new)
+
+    def then(self, other: "Patch") -> "Patch":
+        """Compose in order. The last operation on each triple wins."""
+        return self._combine(other, sequential=True)
+
+    def _combine(self, other: "Patch", *, sequential: bool) -> "Patch":
+        if self._context and other._context:
+            self._context.check(other._context)
+        # Never lend a pinned scope to hand-authored blank-node references.
+        scopes = {p._scope for p in (self, other) if p._blank_nodes()}
+        if len(scopes) > 1:
+            raise ValueError("Blank nodes require related model snapshots")
+        add = self._add - other._remove if sequential else self._add
+        remove = self._remove - other._add if sequential else self._remove
+        return Patch(
+            add + other._add,
+            remove + other._remove,
+            _context=self._context or other._context,
+            _scope=next(iter(scopes), None),
+        )
+
+    def inverse(self, model: "Model") -> "Patch":
+        """Undo only effective changes against this model, ignoring no-ops."""
+        context = _Context.capture(model)
+        self._check(model.graph, context, model._scope)
+        return Patch(
+            self._remove & model.graph,
+            self._add - model.graph,
+            _context=context,
+            _scope=model._scope,
+        )
+
+    def _blank_nodes(self) -> set[BNode]:
+        return {
             n
-            for side in (self.add, self.remove)
+            for side in (self._add, self._remove)
             for t in side
             for n in t
             if isinstance(n, BNode)
         }
+
+    def _check(self, graph: Graph, context: _Context, scope: object) -> None:
+        if self._context is not None:
+            self._context.check(context)
+        nodes = self._blank_nodes()
         if not nodes:
             return
         if self._scope is not None:
