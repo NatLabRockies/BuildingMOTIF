@@ -58,7 +58,7 @@ from buildingmotif.shacl import _shifty_data_input, _shifty_shapes_input, requir
 from buildingmotif.utils import copy_graph, replace_nodes
 
 if TYPE_CHECKING:
-    from buildingmotif.analysis import Finding
+    from buildingmotif.analysis import Finding, FindingDelta
     from buildingmotif.dataclasses import Library, Model, ShapeCollection, Template
     from buildingmotif.dataclasses.patch import Patch, _Context
     from buildingmotif.prepared import PreparedValidation
@@ -1978,7 +1978,6 @@ class TemplateGuidedRepair:
         return unique[:limit]
 
 
-@dataclass
 class AlgebraicValidationContext:
     """Validation report built from pyshifty's algebraic + repair output.
 
@@ -1990,23 +1989,23 @@ class AlgebraicValidationContext:
     re-derived from a flattened W3C report.
     """
 
-    shape_collections: List["ShapeCollection"]
-    shapes_graph: Graph
-    data_graph: Graph
-    model: Optional["Model"]
-    # Candidate libraries for template-guided repair. Defaults to *empty*, not
-    # to the model's libraries: template guidance is opt-in via the
-    # `repair_libraries` argument of `Model.validate` / `CompiledModel.validate`.
-    # With no libraries the engine still proposes repairs, but only from
-    # recursive synthesis and pyshifty's own candidates -- the template reuse
-    # and mint sources contribute nothing.
-    libraries: List["Library"] = field(default_factory=list)
-    # search budgets for the repair engine (default: RepairConfig())
-    repair_config: Optional[RepairConfig] = None
-
-    _prepared: Optional["PreparedValidation"] = field(default=None, repr=False)
-
-    def __post_init__(self):
+    def __init__(
+        self,
+        shape_collections: List["ShapeCollection"],
+        shapes_graph: Optional[Graph],
+        data_graph: Graph,
+        model: Optional["Model"],
+        libraries: Optional[List["Library"]] = None,
+        repair_config: Optional[RepairConfig] = None,
+        _prepared: Optional["PreparedValidation"] = None,
+    ):
+        self.shape_collections = shape_collections
+        self.data_graph = data_graph
+        self.model = model
+        self.libraries = libraries or []
+        self.repair_config = repair_config
+        self._prepared = _prepared
+        self._shapes_input: Optional[bytes]
         if self._prepared is not None:
             self._shapes_input = self._prepared._input
             self._algebra = self._prepared._validator.validate_algebra(
@@ -2016,7 +2015,9 @@ class AlgebraicValidationContext:
 
         shifty = require_shifty()
 
-        self.shapes_graph = _without_redundant_point_inverse_axioms(self.shapes_graph)
+        if shapes_graph is None:
+            raise ValueError("Missing shapes graph")
+        self._shapes = _without_redundant_point_inverse_axioms(shapes_graph)
         # Turtle text, not the bare Graph -- see _shifty_shapes_input for why a
         # Graph object silently loses the prefixes any sh:sparql/sh:rule body
         # needs to resolve its query text.
@@ -2050,6 +2051,19 @@ class AlgebraicValidationContext:
                 shapes_input,
                 minimum_severity="violation",
             )
+
+    @property
+    def shapes_graph(self) -> Graph:
+        """Materialize a cached Turtle closure only when RDF access is needed."""
+        return self._prepared._shapes if self._prepared is not None else self._shapes
+
+    def compare(self, after: "AlgebraicValidationContext") -> "FindingDelta":
+        """Compare two complete results from the same prepared validator."""
+        from buildingmotif.analysis import FindingDelta
+
+        if self._prepared is None or self._prepared is not after._prepared:
+            raise ValueError("Results require the same prepared shapes")
+        return FindingDelta.between(self.findings, after.findings)
 
     @cached_property
     def engine(self) -> TemplateGuidedRepair:
@@ -2280,7 +2294,7 @@ class AlgebraicValidationContext:
         import shifty  # type: ignore
 
         # `_shapes_input` is already None for an empty shapes graph -- see
-        # __post_init__ for why that case must omit the argument rather than
+        # __init__ for why that case must omit the argument rather than
         # pass an empty graph.
         if self._prepared is not None:
             _, report_graph, _ = self._prepared._validator.validate(

@@ -31,7 +31,8 @@ Run the cases on independent graphs through the existing API first. Then use the
 - [x] **4a. Explore vocabularies.** [Discover terms and paths](docs/tutorials/vocabulary.md) from loaded definitions. Inspect property shapes and native Shifty statements. [Tests](tests/unit/test_vocabulary.py) cover Brick, two QUDT releases, inheritance, inverse steps and multi-hop paths that run against instance data.
 - [ ] **4a follow-up.** Explore paths between arbitrary shapes, including constraints on intermediate nodes. Consider indexing template definitions by the classes they instantiate.
 - [x] **4b. Expose evidence.** [Cite source cells, page regions and passages](docs/tutorials/evidence.md) on individual edits. [Graph tests](tests/unit/test_evidence.py) run offline. [Index tests](tests/unit/knowledge/test_qdrant_index.py) detect stale citations after reindexing.
-- [ ] **5. Verify the consumer.** Compare both paths on Brick, 223P and WaTr fixtures, then migrate the annotator to a verified commit. Keep revision approval, routing and model-specific agent strategies in the application.
+- [x] **5a. Verify the consumer.** The annotator compared conformance and detailed findings on 11 Brick, 223P and WaTr cases, including a stored revision. These checks use identical cached closures, including their import gaps. Use `prepare(turtle=closure_bytes)` to preserve a cached engine input verbatim. Compare validated results with `before.compare(after)` on one prepared validator. [Tests](tests/unit/dataclasses/test_device_validation.py) cover lazy RDF access and semantic differences.
+- [ ] **5b. Adopt the verified commit in the annotator.** Keep revision approval, routing and model-specific agent strategies in the application. Recheck complete import catalogs separately from cached closure parity.
 
 ## Starting locally
 

@@ -161,7 +161,7 @@ class Library:
     # TODO: can we deduplicate shape graphs? use hash of graph?
 
     @staticmethod
-    def _resolve_builtin(reference: str, expect_dir: bool = False) -> Optional[str]:
+    def resolve_builtin(reference: str, expect_dir: bool = False) -> Optional[str]:
         """Resolve ``reference`` against the libraries packaged inside
         ``buildingmotif.libraries``, or None if it names no builtin.
 
@@ -197,6 +197,8 @@ class Library:
         else:
             logging.debug(f"Loading builtin library: {reference}")
         return resolved
+
+    _resolve_builtin = resolve_builtin  # compatibility for existing callers
 
     @classmethod
     def by_name(cls, name: str, *, store: "BuildingMOTIF") -> "Library":

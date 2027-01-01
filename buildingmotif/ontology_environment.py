@@ -108,6 +108,10 @@ class OntologyEnvironment:
             fetch_imports=fetch_imports,
         )
 
+    def namespaces(self, ontology: str) -> Dict[str, str]:
+        """Prefix bindings declared by this catalog member."""
+        return dict(self.env.get_namespaces(ontology))
+
     def graph_copy(self, ontology: str) -> rdflib.Graph:
         return self.env.copy_graph(ontology)
 

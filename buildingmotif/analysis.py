@@ -99,6 +99,35 @@ def _findings(context: AlgebraicValidationContext) -> tuple[Finding, ...]:
 
 
 @dataclass(frozen=True)
+class FindingDelta:
+    """Changes in individual reasons, preserving repeated findings."""
+
+    resolved: tuple[Finding, ...]
+    introduced: tuple[Finding, ...]
+    remaining: tuple[Finding, ...]
+
+    @classmethod
+    def between(
+        cls, before: tuple[Finding, ...], after: tuple[Finding, ...]
+    ) -> "FindingDelta":
+        # Keep the actual instances (and their diagnostics) from each side.
+        unmatched = Counter(before)
+        remaining, introduced = [], []
+        for finding in after:
+            if unmatched[finding]:
+                remaining.append(finding)
+                unmatched[finding] -= 1
+            else:
+                introduced.append(finding)
+        resolved = []
+        for finding in before:
+            if unmatched[finding]:
+                resolved.append(finding)
+                unmatched[finding] -= 1
+        return cls(tuple(resolved), tuple(introduced), tuple(remaining))
+
+
+@dataclass(frozen=True)
 class Trial:
     """Effective edits and their consequences. Remaining excludes new findings."""
 
@@ -231,28 +260,15 @@ class Analysis:
         after._graph = self.asserted
         after._graph -= asserted.remove
         after._graph += asserted.add
-        # Keep the actual instances (and their diagnostics) from each side.
-        unmatched = Counter(self.report.findings)
-        remaining, introduced = [], []
-        for finding in after.findings:
-            if unmatched[finding]:
-                remaining.append(finding)
-                unmatched[finding] -= 1
-            else:
-                introduced.append(finding)
-        resolved = []
-        for finding in self.report.findings:
-            if unmatched[finding]:
-                resolved.append(finding)
-                unmatched[finding] -= 1
+        delta = FindingDelta.between(self.findings, after.findings)
         return Trial(
             asserted,
             noops,
             self,
             after,
-            tuple(resolved),
-            tuple(introduced),
-            tuple(remaining),
+            delta.resolved,
+            delta.introduced,
+            delta.remaining,
         )
 
     def explain(self, issue: Finding) -> Optional[RepairWitness]:

@@ -149,3 +149,40 @@ def test_offline_imports_survive_reopen(tmp_path):
     assert_name_issue(
         prepare(shapes=shapes).validate(data), shifty.ConstraintKind.Cardinality
     )
+
+
+def test_cached_turtle_reuses_exact_input_and_compares_full_results():
+    shapes = device_shapes()
+    payload = shapes.serialize(format="turtle", encoding="utf-8")
+    data = Graph().add((EX.pump, RDF.type, EX.Device))
+    with patch.object(Graph, "parse", side_effect=AssertionError("eager parse")):
+        checks = prepare(turtle=payload)
+        missing = checks.validate(data)
+        assert not missing.conforms
+        data.add((EX.pump, EX.name, Literal(123)))
+        wrong = checks.validate(data)
+        assert not wrong.conforms
+    delta = missing.compare(wrong)
+    assert delta.resolved == missing.findings
+    assert delta.introduced == wrong.findings
+    assert not delta.remaining
+    assert missing.findings[0].path == EX.name
+    assert missing.shapes_graph is wrong.shapes_graph
+    assert len(missing.shapes_graph) == len(shapes)
+    assert missing.witnesses[0].violation is missing.violations[0]
+    with pytest.raises(ValueError, match="same prepared"):
+        wrong.compare(prepare(turtle=payload).validate(data))
+
+
+def test_cached_turtle_preserves_inverse_axioms():
+    from buildingmotif.namespaces import BRICK, OWL
+
+    axiom = (BRICK.hasPoint, OWL.inverseOf, BRICK.isPointOf)
+    shapes = device_shapes().add(axiom)
+    payload = shapes.serialize(format="turtle", encoding="utf-8")
+    assert axiom in prepare(turtle=payload).validate(Graph()).shapes_graph
+    assert axiom not in prepare(shapes=shapes).validate(Graph()).shapes_graph
+    with pytest.raises(ValueError, match="exactly one"):
+        prepare(turtle=payload, shapes=shapes)
+    with pytest.raises(ValueError, match="nonempty"):
+        prepare(turtle=b"")
