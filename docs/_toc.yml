@@ -13,6 +13,7 @@ parts:
 - caption: Tutorials
   chapters:
   - file: tutorials/composition.md
+  - file: tutorials/vocabulary.md
   - file: tutorials/model_creation.md
   - file: tutorials/model_validation.md
   - file: tutorials/model_correction.md

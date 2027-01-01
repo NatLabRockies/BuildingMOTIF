@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from buildingmotif.dataclasses.manifest import LibraryRef, Manifest
     from buildingmotif.dataclasses.patch import Patch
     from buildingmotif.prepared import InferenceResult
+    from buildingmotif.vocabulary import Vocabulary
 
 
 def _validate_uri(uri: str):
@@ -383,6 +384,13 @@ class Model:
             _context=context,
             _scope=self._scope,
         )
+
+    @property
+    def vocabulary(self) -> "Vocabulary":
+        """Snapshot the loaded definitions for repeated offline exploration."""
+        from buildingmotif.vocabulary import Vocabulary
+
+        return Vocabulary(self.manifest._loaded_libraries())
 
     def analyze(self, *, error_on_missing_imports: bool = True) -> "Analysis":
         """Snapshot assertions and libraries for repeated pyshifty trials."""

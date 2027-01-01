@@ -25,6 +25,7 @@ from buildingmotif.utils import copy_graph, get_ontology_files, shacl_inference
 
 if TYPE_CHECKING:
     from buildingmotif import BuildingMOTIF
+    from buildingmotif.vocabulary import Vocabulary
 
 
 @dataclass
@@ -47,6 +48,13 @@ class Library:
     _references: Dict[str, "Library"] = field(
         default_factory=dict, compare=False, repr=False
     )
+
+    @property
+    def vocabulary(self) -> "Vocabulary":
+        """Snapshot the loaded definitions for repeated offline exploration."""
+        from buildingmotif.vocabulary import Vocabulary
+
+        return Vocabulary([self])
 
     def link(self, *libraries: "Library") -> None:
         """Supply detached libraries referenced by name in template definitions."""
