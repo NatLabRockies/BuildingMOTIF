@@ -2,7 +2,9 @@ import mimetypes
 from pathlib import Path
 from typing import List, Optional, Union
 
+from buildingmotif.database.errors import KnowledgeDocumentNotFound
 from buildingmotif.database.tables import DBKnowledgeDocument
+from buildingmotif.evidence import EvidenceRef
 from buildingmotif.knowledge.docling_processor import DoclingDocumentProcessor
 from buildingmotif.knowledge.qdrant_index import QdrantKnowledgeIndex
 from buildingmotif.knowledge.types import (
@@ -166,6 +168,46 @@ class KnowledgeService:
         document_ids: Optional[List[int]] = None,
     ) -> List[EvidenceChunk]:
         return self.index.retrieve(query, limit=limit, document_ids=document_ids)
+
+    def search(
+        self, query: str, *, limit: int = 10, document_ids: Optional[List[int]] = None
+    ) -> List[EvidenceChunk]:
+        """Retrieve candidates, omitting hits from deleted or superseded SQL sources."""
+        hits = self.retrieve(query, limit=limit, document_ids=document_ids)
+        versions: dict[int, Optional[str]] = {}
+        current = []
+        for hit in hits:
+            identifier = hit.knowledge_document_id
+            if document_ids is not None and identifier not in document_ids:
+                continue
+            if identifier not in versions:
+                versions[identifier] = self._version(identifier)
+            if hit.source_sha256 == versions[identifier]:
+                current.append(hit)
+        return current
+
+    def _version(self, document_id: int) -> Optional[str]:
+        try:
+            return self.get_document(document_id).sha256
+        except KnowledgeDocumentNotFound:
+            return None
+
+    def is_current(self, ref: EvidenceRef) -> Optional[bool]:
+        """Verify both source bytes and passage in this corpus.
+
+        A changed or missing source is stale. Return None when the source
+        matches but the configured index cannot verify an individual passage.
+        """
+        if (
+            not ref.source_id.startswith("knowledge:")
+            or ref.locator["kind"] != "passage"
+        ):
+            raise ValueError("Expected a knowledge passage reference")
+        document_id = int(ref.source_id.removeprefix("knowledge:"))
+        if self._version(document_id) != ref.version:
+            return False
+        check = getattr(self.index, "is_current", None)
+        return check(ref) if check is not None else None
 
     def close(self) -> None:
         close = getattr(self.index, "close", None)

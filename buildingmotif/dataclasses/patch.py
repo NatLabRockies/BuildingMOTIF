@@ -1,12 +1,14 @@
 """Assertion edits on related RDFLib snapshots."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Mapping, Optional
 
 from rdflib import BNode, Graph
 from rdflib.graph import ReadOnlyGraphAggregate
 from rdflib.term import Node
 
+from buildingmotif.evidence import EvidenceRef
 from buildingmotif.utils import Triple, copy_graph
 
 if TYPE_CHECKING:
@@ -77,6 +79,7 @@ class Patch:
 
     add = _Side(True)
     remove = _Side(False)
+    citations: Mapping[Triple, tuple[EvidenceRef, ...]]
     _add: Graph
     _remove: Graph
     _context: Optional[_Context] = field(repr=False)
@@ -88,7 +91,8 @@ class Patch:
         remove: Optional[Graph] = None,
         *,
         _context: Optional[_Context] = None,
-        _scope: Optional[object] = None
+        _scope: Optional[object] = None,
+        _citations: Optional[Mapping[Triple, tuple[EvidenceRef, ...]]] = None,
     ):
         if add is not None and remove is not None and any(t in remove for t in add):
             raise ValueError("Cannot add and remove the same triple")
@@ -100,6 +104,27 @@ class Patch:
         )
         object.__setattr__(self, "_context", _context)
         object.__setattr__(self, "_scope", _scope)
+        object.__setattr__(self, "citations", MappingProxyType(dict(_citations or {})))
+
+    def cite(self, triple: Triple, *references: EvidenceRef) -> "Patch":
+        """Attach external support to one addition or removal, leaving this patch alone."""
+        if triple not in self._add and triple not in self._remove:
+            raise ValueError("Can only cite a triple in this patch")
+        if not references or not all(
+            isinstance(ref, EvidenceRef) for ref in references
+        ):
+            raise TypeError("Expected one or more evidence references")
+        citations = dict(self.citations)
+        citations[triple] = tuple(
+            dict.fromkeys((*citations.get(triple, ()), *references))
+        )
+        return Patch(
+            self._add,
+            self._remove,
+            _context=self._context,
+            _scope=self._scope,
+            _citations=citations,
+        )
 
     def __bool__(self) -> bool:
         return bool(self._add or self._remove)
@@ -122,11 +147,18 @@ class Patch:
             raise ValueError("Blank nodes require related model snapshots")
         add = self._add - other._remove if sequential else self._add
         remove = self._remove - other._add if sequential else self._remove
+        # Evidence supports a particular direction. An opposite edit supersedes it.
+        citations = {
+            t: refs for t, refs in self.citations.items() if t in add or t in remove
+        }
+        for t, refs in other.citations.items():
+            citations[t] = tuple(dict.fromkeys((*citations.get(t, ()), *refs)))
         return Patch(
             add + other._add,
             remove + other._remove,
             _context=self._context or other._context,
             _scope=next(iter(scopes), None),
+            _citations=citations,
         )
 
     def inverse(self, model: "Model") -> "Patch":

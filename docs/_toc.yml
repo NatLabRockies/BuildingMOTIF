@@ -14,6 +14,7 @@ parts:
   chapters:
   - file: tutorials/composition.md
   - file: tutorials/vocabulary.md
+  - file: tutorials/evidence.md
   - file: tutorials/model_creation.md
   - file: tutorials/model_validation.md
   - file: tutorials/model_correction.md

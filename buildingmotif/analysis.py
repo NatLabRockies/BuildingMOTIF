@@ -204,15 +204,28 @@ class Analysis:
     def findings(self) -> tuple[Finding, ...]:
         return self.report.findings
 
-    def _delta(self, add: Graph, remove: Graph) -> Patch:
-        return Patch(add, remove, _context=self._env.context, _scope=self._env.scope)
+    def _delta(
+        self, add: Graph, remove: Graph, *, source: Optional[Patch] = None
+    ) -> Patch:
+        citations = (
+            {t: refs for t, refs in source.citations.items() if t in add or t in remove}
+            if source is not None
+            else None
+        )
+        return Patch(
+            add,
+            remove,
+            _context=self._env.context,
+            _scope=self._env.scope,
+            _citations=citations,
+        )
 
     def evaluate(self, patch: Patch) -> Trial:
         """Validate a fresh branch. Derived edits are computed on demand."""
         before = self._graph
         patch._check(before, self._env.context, self._env.scope)
-        asserted = self._delta(patch.add - before, patch.remove & before)
-        noops = self._delta(patch.add & before, patch.remove - before)
+        asserted = self._delta(patch.add - before, patch.remove & before, source=patch)
+        noops = self._delta(patch.add & before, patch.remove - before, source=patch)
         after = Analysis.__new__(Analysis)
         after._env = self._env
         after._graph = self.asserted

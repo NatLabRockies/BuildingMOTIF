@@ -52,14 +52,19 @@ class NamingConventionIngress(RecordIngressHandler):
         )
         self.failures = failures
         self.results = results
-        tokens = results_to_tokens(results)
-        return [
-            Record(
-                rtype="token",
-                fields={
-                    "label": t["label"],
-                    "tokens": t["tokens"],
-                },
+        tokens = {t["label"]: t["tokens"] for t in results_to_tokens(results)}
+        records = []
+        # Parsing is keyed by label. Recover each source occurrence independently.
+        for record in self.upstream.records:
+            label = record.fields["label"]
+            if label not in tokens:
+                continue
+            ref = record.refs.get("label")
+            records.append(
+                Record(
+                    "token",
+                    {"label": label, "tokens": tokens[label]},
+                    refs={"label": ref, "tokens": ref} if ref else {},
+                )
             )
-            for t in tokens
-        ]
+        return records

@@ -30,7 +30,7 @@ Run the cases on independent graphs through the existing API first. Then use the
 - [x] **3b. Compose public operations.** [Create models, compose templates and try edits](docs/tutorials/composition.md) using the top-level imports. [Composition tests](tests/unit/dataclasses/test_composition.py) verify partial bindings, joins, recognition, ordered changes, effective inverses, lazy reasoning and detached Store reads. Continue a trial at `trial.after` with the same prepared manifest.
 - [x] **4a. Explore vocabularies.** [Discover terms and paths](docs/tutorials/vocabulary.md) from loaded definitions. Inspect property shapes and native Shifty statements. [Tests](tests/unit/test_vocabulary.py) cover Brick, two QUDT releases, inheritance, inverse steps and multi-hop paths that run against instance data.
 - [ ] **4a follow-up.** Explore paths between arbitrary shapes, including constraints on intermediate nodes. Consider indexing template definitions by the classes they instantiate.
-- [ ] **4b. Expose evidence.** Provide source coordinates and reuse optional knowledge adapters. Keep graph-only operations available without retrieval services.
+- [x] **4b. Expose evidence.** [Cite source cells, page regions and passages](docs/tutorials/evidence.md) on individual edits. [Graph tests](tests/unit/test_evidence.py) run offline. [Index tests](tests/unit/knowledge/test_qdrant_index.py) detect stale citations after reindexing.
 - [ ] **5. Verify the consumer.** Compare both paths on Brick, 223P and WaTr fixtures, then migrate the annotator to a verified commit. Keep revision approval, routing and model-specific agent strategies in the application.
 
 ## Starting locally

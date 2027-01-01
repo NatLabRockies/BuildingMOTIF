@@ -1,8 +1,12 @@
 import logging
 from functools import cached_property
+from hashlib import sha256
+from io import BytesIO
 from os import PathLike
+from pathlib import Path
 from typing import List, Optional
 
+from buildingmotif.evidence import EvidenceRef
 from buildingmotif.ingresses.base import Record, RecordIngressHandler
 
 try:
@@ -18,7 +22,13 @@ class XLSXIngress(RecordIngressHandler):
     field of each Record gives the name of the sheet.
     """
 
-    def __init__(self, filename: PathLike, limit: Optional[int] = -1):
+    def __init__(
+        self,
+        filename: PathLike,
+        limit: Optional[int] = -1,
+        *,
+        source_id: Optional[str] = None
+    ):
         """
         Path to the .xlsx file to be ingested
 
@@ -29,6 +39,7 @@ class XLSXIngress(RecordIngressHandler):
         """
 
         self.filename = filename
+        self.source_id = source_id if source_id is not None else str(filename)
         self.limit = limit or -1
 
     @cached_property
@@ -43,7 +54,9 @@ class XLSXIngress(RecordIngressHandler):
         """
         records = []
         # using data_only means that the cells will contain data, rather than a formula.
-        wb = load_workbook(self.filename, data_only=True)  # noqa
+        content = Path(self.filename).read_bytes()
+        version = sha256(content).hexdigest()
+        wb = load_workbook(BytesIO(content), data_only=True)  # noqa
         for sheetname in wb.sheetnames:
             sheet = wb[sheetname]
             columns = [sheet.cell(1, c + 1).value for c in range(sheet.max_column)]
@@ -57,6 +70,20 @@ class XLSXIngress(RecordIngressHandler):
                     Record(
                         rtype=sheetname,
                         fields=fields,
+                        refs={
+                            key: EvidenceRef(
+                                self.source_id,
+                                version,
+                                {
+                                    "kind": "xlsx_cell",
+                                    "sheet": sheetname,
+                                    "row": row - 1,
+                                    "column": column,
+                                },
+                            )
+                            for column, key in enumerate(columns)
+                            if isinstance(key, str)
+                        },
                     )
                 )
         return records

@@ -2,6 +2,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, Union
 
+from buildingmotif.evidence import EvidenceRef
 from buildingmotif.knowledge.errors import KnowledgeDependencyError
 from buildingmotif.knowledge.types import EvidenceChunk, KnowledgeSource, ProcessedChunk
 
@@ -152,12 +153,7 @@ class QdrantKnowledgeIndex:
             vectors = {self.DENSE_VECTOR: dense_vector}
             if sparse_vectors is not None:
                 vectors[self.SPARSE_VECTOR] = sparse_vectors[position]
-            point_id = str(
-                uuid.uuid5(
-                    uuid.NAMESPACE_URL,
-                    f"{self.collection_name}:{source.id}:{source.sha256}:{chunk.ordinal}",
-                )
-            )
+            point_id = self._point_id(source.id, source.sha256, chunk.ordinal)
             points.append(
                 self._models.PointStruct(
                     id=point_id,
@@ -180,6 +176,34 @@ class QdrantKnowledgeIndex:
             collection_name=self.collection_name, points=points, wait=True
         )
         return len(points)
+
+    def _point_id(self, document_id: int, version: str, ordinal: int) -> str:
+        return str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"{self.collection_name}:{document_id}:{version}:{ordinal}",
+            )
+        )
+
+    def is_current(self, ref: EvidenceRef) -> bool:
+        """Look up the exact point without embedding or searching for similar text."""
+        location = ref.locator
+        if location["kind"] != "passage" or not ref.source_id.startswith("knowledge:"):
+            raise ValueError("Expected a knowledge passage reference")
+        if not self._client.collection_exists(self.collection_name):
+            return False
+        identifier = int(ref.source_id.removeprefix("knowledge:"))
+        key = self._point_id(identifier, ref.version, location["ordinal"])
+        points = self._client.retrieve(
+            collection_name=self.collection_name,
+            ids=[key],
+            with_payload=True,
+            with_vectors=False,
+        )
+        if not points:
+            return False
+        payload = points[0].payload or {}
+        return self._chunk(payload, score=0.0).ref == ref
 
     def remove_document(self, document_id: int) -> None:
         if not self._client.collection_exists(self.collection_name):
@@ -252,24 +276,25 @@ class QdrantKnowledgeIndex:
                 with_payload=True,
             )
 
-        results = []
-        for point in response.points:
-            payload = point.payload or {}
-            results.append(
-                EvidenceChunk(
-                    score=float(point.score),
-                    knowledge_document_id=int(payload["knowledge_document_id"]),
-                    source_sha256=str(payload["source_sha256"]),
-                    source_name=str(payload["source_name"]),
-                    source_description=str(payload.get("source_description", "")),
-                    file_name=str(payload["file_name"]),
-                    mime_type=str(payload["mime_type"]),
-                    chunk_ordinal=int(payload["chunk_ordinal"]),
-                    text=str(payload["text"]),
-                    provenance=dict(payload.get("provenance", {})),
-                )
-            )
-        return results
+        return [
+            self._chunk(point.payload or {}, score=float(point.score))
+            for point in response.points
+        ]
+
+    @staticmethod
+    def _chunk(payload: dict, score: float) -> EvidenceChunk:
+        return EvidenceChunk(
+            score=score,
+            knowledge_document_id=int(payload["knowledge_document_id"]),
+            source_sha256=str(payload["source_sha256"]),
+            source_name=str(payload["source_name"]),
+            source_description=str(payload.get("source_description", "")),
+            file_name=str(payload["file_name"]),
+            mime_type=str(payload["mime_type"]),
+            chunk_ordinal=int(payload["chunk_ordinal"]),
+            text=str(payload["text"]),
+            provenance=dict(payload.get("provenance", {})),
+        )
 
     def close(self) -> None:
         """Close the underlying local or remote Qdrant client."""

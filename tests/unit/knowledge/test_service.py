@@ -124,3 +124,42 @@ def test_service_rejects_invalid_document(bm):
             mime_type="text/plain",
             content=b"",
         )
+
+
+def test_service_checks_document_version_before_optional_passage_lookup(bm):
+    from buildingmotif.knowledge import EvidenceChunk
+
+    class Index(FakeIndex):
+        def retrieve(self, query, *, limit=10, document_ids=None):
+            return [self.hit]
+
+    index = Index()
+    service = KnowledgeService(bm, FakeProcessor(), index)
+    doc = service.create_document(
+        name="Document",
+        file_name="test.txt",
+        mime_type="text/plain",
+        content=b"evidence",
+    )
+    service.index_document(doc.id)
+    index.hit = EvidenceChunk(
+        1.0,
+        doc.id,
+        doc.sha256,
+        doc.name,
+        "",
+        doc.file_name,
+        doc.mime_type,
+        0,
+        "evidence",
+        {"page": 1},
+    )
+    (hit,) = service.search("evidence")
+    assert not service.search("evidence", document_ids=[])
+    assert service.is_current(hit.ref) is None
+    service.update_document(doc.id, content=b"updated")
+    assert service.is_current(hit.ref) is False
+    assert not service.search("evidence")
+    service.delete_document(doc.id)
+    assert service.is_current(hit.ref) is False
+    assert not service.search("evidence")

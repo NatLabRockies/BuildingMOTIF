@@ -84,3 +84,53 @@ def test_qdrant_index_replace_retrieve_filter_and_remove():
     index.remove_document(7)
     assert index.retrieve("Replacement") == []
     index.close()
+
+
+def test_citations_across_reindex_and_source_replacement(bm):
+    from buildingmotif.knowledge import KnowledgeService
+
+    class Processor:
+        page = 1
+        prefix = ""
+
+        def process(self, source):
+            text = self.prefix + source.content.decode()
+            return [ProcessedChunk(0, text, text, {"page": self.page})]
+
+    processor = Processor()
+    index = QdrantKnowledgeIndex(
+        client=qdrant_client.QdrantClient(":memory:"),
+        dense_embedder=FakeDenseEmbedder(),
+        sparse_model=None,
+    )
+    with KnowledgeService(bm, processor, index) as corpus:
+        doc = corpus.create_document(
+            name="Schedule",
+            file_name="schedule.txt",
+            mime_type="text/plain",
+            content=b"AHU fan",
+        )
+        corpus.index_document(doc.id)
+        ref = corpus.search("fan")[0].ref
+        assert corpus.is_current(ref) is True
+        corpus.index_document(doc.id)
+        assert corpus.is_current(ref) is True
+        processor.page = 2
+        corpus.index_document(doc.id)
+        assert corpus.is_current(ref) is False
+        moved = corpus.search("fan")[0].ref
+        assert corpus.is_current(moved) is True
+        processor.prefix = "Updated extraction: "
+        corpus.index_document(doc.id)
+        assert corpus.is_current(moved) is False
+        revised = corpus.search("fan")[0].ref
+        assert corpus.is_current(revised) is True
+        corpus.update_document(doc.id, content=b"Replacement fan")
+        corpus.index_document(doc.id)
+        assert corpus.is_current(revised) is False
+        replacement = corpus.search("fan")[0].ref
+        assert corpus.is_current(replacement) is True
+        corpus.remove_document(doc.id)
+        assert corpus.is_current(replacement) is False
+        corpus.delete_document(doc.id)
+        assert corpus.is_current(replacement) is False

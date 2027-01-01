@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from os import PathLike
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import List
 
 from rdflib import Graph, Namespace
 
-from buildingmotif import BuildingMOTIF
+from buildingmotif import BuildingMOTIF, EvidenceRef
 
 
 @dataclass
@@ -19,6 +19,7 @@ class Record:
     # possibly-nested dictionary of (semi-)structured data from
     # the underlying source
     fields: dict
+    refs: dict[str, EvidenceRef] = field(default_factory=dict)
 
 
 class IngressHandler:
@@ -56,9 +57,12 @@ class RecordIngressHandler(IngressHandler):
         """
         Takes the contents of the records of this handler and writes them to a string
         """
-        records = [
-            {"rtype": record.rtype, "fields": record.fields} for record in self.records
-        ]
+        records = []
+        for record in self.records:
+            data = {"rtype": record.rtype, "fields": record.fields}
+            if record.refs:
+                data["refs"] = {key: ref.to_dict() for key, ref in record.refs.items()}
+            records.append(data)
         return json.dumps(records)
 
     @classmethod
@@ -76,7 +80,10 @@ class RecordIngressHandler(IngressHandler):
         self = cls.__new__(cls)
         records = []
         for record in json.loads(s):
-            records.append(Record(record["rtype"], record["fields"]))
+            refs = {
+                key: EvidenceRef(**raw) for key, raw in record.get("refs", {}).items()
+            }
+            records.append(Record(record["rtype"], record["fields"], refs=refs))
         self.records = records
         return self
 

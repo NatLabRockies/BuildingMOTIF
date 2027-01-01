@@ -1,6 +1,8 @@
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Protocol
 
+from buildingmotif.evidence import EvidenceRef
+
 
 @dataclass(frozen=True)
 class KnowledgeSource:
@@ -39,6 +41,17 @@ class EvidenceChunk:
     chunk_ordinal: int
     text: str
     provenance: Dict[str, Any]
+
+    @property
+    def ref(self) -> EvidenceRef:
+        """Snapshot passage identity and provenance independently of retrieval rank."""
+        return EvidenceRef.passage(
+            self.knowledge_document_id,
+            self.source_sha256,
+            self.chunk_ordinal,
+            self.text,
+            self.provenance,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
