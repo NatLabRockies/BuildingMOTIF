@@ -47,7 +47,6 @@ def _cheap_template_names(library_path: str):
 
 
 def _setup_building_motif_s223() -> Tuple[BuildingMOTIF, Library]:
-    BuildingMOTIF.clean()  # clean the singleton, but keep the instance
     bm = BuildingMOTIF("sqlite://", shacl_engine="pyshifty")
     bm.setup_tables()
     s223 = Library.from_ontology(
@@ -56,9 +55,9 @@ def _setup_building_motif_s223() -> Tuple[BuildingMOTIF, Library]:
         # templates inferred from this ontology.
         infer_templates=False,
         run_shacl_inference=False,
+        store=bm,
     )
     bm.session.commit()
-    BuildingMOTIF.clean()
     return bm, s223
 
 
@@ -91,30 +90,29 @@ def plug_223_connection_points(g: Graph):
 
 
 @pytest.fixture(scope="session")
-def s223_setup() -> Tuple[BuildingMOTIF, Library, Dict[Tuple[str, str], Any]]:
+def s223_setup():
     """Session-scoped fixture: loads 223p + test libraries once, builds template lookup."""
     bm, s223 = _setup_building_motif_s223()
-    BuildingMOTIF.instance = bm
     template_map: Dict[Tuple[str, str], Any] = {}
     for lib_name in libraries:
         lib = Library.from_directory(
             lib_name,
             run_shacl_inference=False,
             infer_templates=False,
+            store=bm,
         )
         for t in lib.get_templates():
             template_map[(lib_name, t.name)] = t
-    BuildingMOTIF.clean()
-    return bm, s223, template_map
+    yield bm, s223, template_map
+    bm.close()
 
 
 def test_223p_template(s223_setup, library_name, template_name):
     bm, s223, template_map = s223_setup
-    BuildingMOTIF.instance = bm
     template = template_map[(library_name, template_name)]
     try:
         MODEL = Namespace("urn:ex/")
-        m = Model.create(MODEL)
+        m = Model.create(MODEL, store=bm)
         _, g = template.inline_dependencies().fill(MODEL, include_optional=False)
         assert isinstance(g, Graph), "was not a graph"
         bind_prefixes(g)

@@ -13,7 +13,7 @@ from rdflib.exceptions import ParserError
 from rdflib.plugins.parsers.notation3 import BadSyntax
 from rdflib.util import guess_format
 
-from buildingmotif import get_building_motif
+from buildingmotif.building_motif.building_motif import creation_store, require_store
 from buildingmotif.database.errors import LibraryNotFound, TemplateNotFound
 from buildingmotif.database.tables import DBLibrary, DBTemplate
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
@@ -29,7 +29,12 @@ if TYPE_CHECKING:
 
 @dataclass
 class Library:
-    """A named collection of shapes and templates, optionally stored."""
+    """A named collection of shapes and templates, optionally stored.
+
+    Pass store=bm to register a library in a catalog. Without a store,
+    constructors operate locally. When any handle is open, choose store=bm
+    or in_memory=True explicitly.
+    """
 
     _id: Optional[int]
     _name: str
@@ -38,6 +43,49 @@ class Library:
     _templates: Dict[str, Template] = field(
         default_factory=dict, compare=False, repr=False
     )
+
+    _references: Dict[str, "Library"] = field(
+        default_factory=dict, compare=False, repr=False
+    )
+
+    def link(self, *libraries: "Library") -> None:
+        """Supply detached libraries referenced by name in template definitions."""
+        if self._bm is not None:
+            raise ValueError("Stored dependencies use the owning store")
+        for lib in libraries:
+            if lib._bm is not None or lib.name == self.name:
+                raise ValueError("Expected another detached library")
+            if self._references.setdefault(lib.name, lib) is not lib:
+                raise ValueError(f"Duplicate library: {lib.name}")
+
+    def resolve(self) -> "Library":
+        """Return detached definitions with all dependencies expanded."""
+        result = Library.in_memory(self.name, self.get_shape_collection().graph)
+        for template in self.get_templates():
+            flat = template.inline_dependencies()
+            result.create_template(flat.name, flat.body, flat.optional_args)
+        return result
+
+    def save(self, *, store: "BuildingMOTIF") -> "Library":
+        """Copy definitions, including dependency mappings, to a new library."""
+        require_store(store)
+        if self._library_exists(self.name, store=store):
+            raise ValueError(f"Library already exists: {self.name}")
+        dest = Library.create(self.name, store=store, overwrite=False)
+        dest.get_shape_collection().replace_graph(self.get_shape_collection().graph)
+        for t in self.get_templates():
+            deps = [
+                dict(
+                    library=dep.dependency_library_name,
+                    template=dep.dependency_template_name,
+                    args=dict(dep.args),
+                )
+                for dep in t.get_dependencies()
+            ]
+            dest.create_template(
+                t.name, copy_graph(t.body), list(t.optional_args), deps
+            )
+        return dest
 
     @classmethod
     def in_memory(cls, name: str, shapes: Optional[rdflib.Graph] = None) -> "Library":
@@ -49,7 +97,14 @@ class Library:
         return cls(None, str(name), None, ShapeCollection(None, graph, None))
 
     @classmethod
-    def create(cls, name: str, overwrite: Optional[bool] = True) -> "Library":
+    def create(
+        cls,
+        name: str,
+        overwrite: Optional[bool] = True,
+        *,
+        store: Optional["BuildingMOTIF"] = None,
+        in_memory: Optional[bool] = None,
+    ) -> "Library":
         """Create new Library.
 
         :param name: library name
@@ -59,11 +114,13 @@ class Library:
         :return: new library
         :rtype: Library
         """
-        bm = get_building_motif()
+        bm = creation_store(store, in_memory)
+        if bm is None:
+            return cls.in_memory(name)
         try:
             db_library = bm.table_connection.get_db_library_by_name(name)
             if overwrite:
-                cls._clear_library(db_library)
+                cls._clear_library(db_library, store=bm)
             else:
                 logging.info(
                     'Library "%s" already exists and overwrite=False; keeping '
@@ -83,13 +140,13 @@ class Library:
         return cls(_id=db_library.id, _name=str(db_library.name), _bm=bm)
 
     @classmethod
-    def _clear_library(cls, library: DBLibrary) -> None:
+    def _clear_library(cls, library: DBLibrary, *, store: "BuildingMOTIF") -> None:
         """Clear contents of a library.
 
         :param library: library to clear
         :type library: DBLibrary
         """
-        bm = get_building_motif()
+        bm = require_store(store)
         for template in library.templates:  # type: ignore
             bm.session.delete(template)
 
@@ -134,7 +191,7 @@ class Library:
         return resolved
 
     @classmethod
-    def by_name(cls, name: str) -> "Library":
+    def by_name(cls, name: str, *, store: "BuildingMOTIF") -> "Library":
         """Get a library already in the database, by name.
 
         This does *not* load anything from disk -- use :py:meth:`from_ontology`
@@ -146,7 +203,7 @@ class Library:
         :return: the library
         :rtype: Library
         """
-        bm = get_building_motif()
+        bm = require_store(store)
         db_library = bm.table_connection.get_db_library_by_name(name)
         return cls(_id=db_library.id, _name=db_library.name, _bm=bm)
 
@@ -158,6 +215,9 @@ class Library:
         infer_templates: bool = True,
         run_shacl_inference: bool = True,
         fetch_imports: Optional[bool] = None,
+        *,
+        store: Optional["BuildingMOTIF"] = None,
+        in_memory: Optional[bool] = None,
     ) -> "Library":
         """Load a library from an ontology.
 
@@ -179,12 +239,29 @@ class Library:
         :type run_shacl_inference: bool
         :param fetch_imports: if True, use OntoEnv to fetch ``owl:imports``
             dependencies and create Library rows for the resolved imports. If
-            None (default), use the active BuildingMOTIF's setting.
+            None (default), use the supplied store's setting. Detached loading only uses local shapes.
         :type fetch_imports: Optional[bool]
         :return: the loaded library
         :rtype: Library
         """
-        bm = get_building_motif()
+        bm = creation_store(store, in_memory)
+        if bm is None:
+            if fetch_imports:
+                raise ValueError("Fetching imports requires store=bm")
+            if isinstance(ontology, rdflib.Graph):
+                data = copy_graph(ontology)
+            else:
+                source_path = cls._resolve_builtin(str(ontology)) or str(ontology)
+                data = rdflib.Graph().parse(source_path)
+            name = data.value(
+                predicate=rdflib.RDF.type, object=rdflib.OWL.Ontology, any=False
+            )
+            if run_shacl_inference:
+                data = shacl_inference(data, engine="pyshifty")
+            detached = cls.in_memory(str(name or "urn:unnamed/"), data)
+            if infer_templates:
+                detached.get_shape_collection().infer_templates(detached)
+            return detached
         if fetch_imports is None:
             fetch_imports = bm.ontology_fetch_imports
 
@@ -201,8 +278,8 @@ class Library:
             fetch_imports=fetch_imports,
             overwrite=overwrite is not False,
         )
-        if not overwrite and cls._library_exists(ontology_name):
-            return cls.by_name(ontology_name)
+        if not overwrite and cls._library_exists(ontology_name, store=bm):
+            return cls.by_name(ontology_name, store=bm)
 
         # For a path without inference, stream OntoEnv's read-only graph view
         # straight into the ShapeCollection. This avoids materializing an
@@ -224,6 +301,7 @@ class Library:
 
         return cls._load_from_ontology(
             graph,  # type: ignore[arg-type]
+            store=bm,
             overwrite=overwrite,
             infer_templates=False,
             run_shacl_inference=run_shacl_inference,
@@ -240,6 +318,9 @@ class Library:
         overwrite: bool = True,
         infer_templates: bool = True,
         run_shacl_inference: bool = True,
+        *,
+        store: Optional["BuildingMOTIF"] = None,
+        in_memory: Optional[bool] = None,
     ) -> "Library":
         """Load a library from a directory of ``.yml`` templates and ontology
         files. The library is named after the directory.
@@ -268,8 +349,21 @@ class Library:
         src = pathlib.Path(builtin) if builtin else pathlib.Path(reference)
         if not src.exists():
             raise FileNotFoundError(f"Library directory {src} does not exist")
+        bm = creation_store(store, in_memory)
+        if bm is None:
+            lib = cls.in_memory(src.name)
+            lib._read_templates(src)
+            shapes = lib.get_shape_collection()
+            for filename in get_ontology_files(src):
+                shapes.graph.parse(filename, format=guess_format(str(filename)))
+            if run_shacl_inference and len(shapes.graph):
+                shapes.graph = shacl_inference(shapes.graph, engine="pyshifty")
+            if infer_templates:
+                shapes.infer_templates(lib)
+            return lib
         return cls._load_from_directory(
             src,
+            store=bm,
             overwrite=overwrite,
             infer_templates=infer_templates,
             run_shacl_inference=run_shacl_inference,
@@ -286,6 +380,8 @@ class Library:
         infer_templates: Optional[bool] = True,
         run_shacl_inference: Optional[bool] = True,
         fetch_imports: Optional[bool] = None,
+        *,
+        store: "BuildingMOTIF",
     ) -> "Library":
         """Get a library from the database by its id.
 
@@ -293,7 +389,7 @@ class Library:
         and :py:meth:`buildingmotif.dataclasses.shape_collection.ShapeCollection.load`,
         which have always meant "load the row with this id"::
 
-            lib = Library.load(3)
+            lib = Library.load(3, store=bm)
 
         .. deprecated::
             Every other keyword. ``load()`` used to be four unrelated
@@ -350,7 +446,7 @@ class Library:
                     "Library.from_ontology()/from_directory()/by_name() for the "
                     "others."
                 )
-            return cls._load_from_db(db_id)
+            return cls._load_from_db(db_id, store=store)
 
         if not given:
             raise ValueError(
@@ -373,6 +469,7 @@ class Library:
             )
             return cls.from_ontology(
                 ontology_graph,
+                store=store,
                 overwrite=overwrite,  # type: ignore[arg-type]
                 infer_templates=infer_templates,  # type: ignore[arg-type]
                 run_shacl_inference=run_shacl_inference,  # type: ignore[arg-type]
@@ -387,6 +484,7 @@ class Library:
             )
             return cls.from_directory(
                 directory,
+                store=store,
                 overwrite=overwrite,  # type: ignore[arg-type]
                 infer_templates=infer_templates,  # type: ignore[arg-type]
                 run_shacl_inference=run_shacl_inference,  # type: ignore[arg-type]
@@ -396,7 +494,7 @@ class Library:
             DeprecationWarning,
             stacklevel=2,
         )
-        return cls.by_name(name)  # type: ignore[arg-type]
+        return cls.by_name(name, store=store)  # type: ignore[arg-type]
 
     def _load_imports_and_return(
         self,
@@ -405,13 +503,16 @@ class Library:
         run_shacl_inference: Optional[bool] = True,
     ) -> "Library":
         self._load_imported_ontology_libraries(
+            store=require_store(self._bm),
             root_name=self.name,
             closure_names=closure_names,
             infer_templates=False,
             run_shacl_inference=run_shacl_inference,
         )
         if infer_templates:
-            self._infer_templates_for_libraries(closure_names)
+            self._infer_templates_for_libraries(
+                closure_names, store=require_store(self._bm)
+            )
         return self
 
     @classmethod
@@ -421,12 +522,14 @@ class Library:
         closure_names: List[str],
         infer_templates: Optional[bool] = True,
         run_shacl_inference: Optional[bool] = True,
+        *,
+        store: "BuildingMOTIF",
     ) -> None:
-        bm = get_building_motif()
+        bm = require_store(store)
         for ontology_name in closure_names:
             if ontology_name == root_name:
                 continue
-            if cls._library_exists(ontology_name):
+            if cls._library_exists(ontology_name, store=store):
                 continue
             # Imported ontology libraries are always loaded without inference,
             # so a read-only OntoEnv view is sufficient and avoids a transient
@@ -434,17 +537,20 @@ class Library:
             graph = bm.ontology_environment.graph_view(ontology_name)
             cls._load_from_ontology(
                 graph,
+                store=bm,
                 overwrite=False,
                 infer_templates=infer_templates,
                 run_shacl_inference=False,
             )
 
     @classmethod
-    def _infer_templates_for_libraries(cls, library_names: List[str]) -> None:
+    def _infer_templates_for_libraries(
+        cls, library_names: List[str], *, store: "BuildingMOTIF"
+    ) -> None:
         inferred_library_ids = set()
         for library_name in reversed(library_names):
             try:
-                lib = cls.by_name(library_name)
+                lib = cls.by_name(library_name, store=store)
             except LibraryNotFound:
                 continue
             if lib.id in inferred_library_ids:
@@ -455,7 +561,7 @@ class Library:
             lib.get_shape_collection().infer_templates(lib)
 
     @classmethod
-    def _load_from_db(cls, id: int) -> "Library":
+    def _load_from_db(cls, id: int, *, store: "BuildingMOTIF") -> "Library":
         """Load library from database by id.
 
         :param id: id of library
@@ -463,7 +569,7 @@ class Library:
         :return: library
         :rtype: Library
         """
-        bm = get_building_motif()
+        bm = require_store(store)
         db_library = bm.table_connection.get_db_library(id)
 
         return cls(_id=db_library.id, _name=db_library.name, _bm=bm)
@@ -475,6 +581,8 @@ class Library:
         overwrite: Optional[bool] = True,
         infer_templates: Optional[bool] = True,
         run_shacl_inference: Optional[bool] = True,
+        *,
+        store: "BuildingMOTIF",
     ) -> "Library":
         """
         Load a library from an ontology graph. This proceeds as follows.
@@ -502,7 +610,7 @@ class Library:
         ) or rdflib.URIRef("urn:unnamed/")
 
         if not overwrite:
-            if cls._library_exists(ontology_name):
+            if cls._library_exists(ontology_name, store=store):
                 # Returning the existing library is what overwrite=False
                 # *means*, so this is an outcome, not an anomaly -- INFO, not a
                 # warning.
@@ -511,29 +619,27 @@ class Library:
                     "returning the existing library without reloading.",
                     ontology_name,
                 )
-                return Library.by_name(ontology_name)
+                return Library.by_name(ontology_name, store=store)
 
         # expand the ontology graph before we insert it into the database. This will ensure
         # that the output of compiled models will not contain triples that really belong to
         # the ontology
         if run_shacl_inference:
-            ontology = shacl_inference(
-                ontology, engine=get_building_motif().shacl_engine
-            )
+            ontology = shacl_inference(ontology, engine=store.shacl_engine)
 
-        lib = cls.create(ontology_name, overwrite=overwrite)
+        lib = cls.create(ontology_name, overwrite=overwrite, store=store)
 
         # load the ontology graph as a shape_collection
         shape_col_id = lib.get_shape_collection().id
         assert shape_col_id is not None  # should always pass
-        shape_col = ShapeCollection.load(shape_col_id)
+        shape_col = ShapeCollection.load(shape_col_id, store=store)
         try:
             shape_col.replace_graph(ontology)
         except Exception:
             # Copy-on-write left the previous graph untouched, so rolling back
             # the session reverts the library rows and the newly written graph
             # becomes an orphan reclaimed by garbage collection.
-            get_building_motif().session.rollback()
+            store.session.rollback()
             raise
 
         if infer_templates:
@@ -558,10 +664,10 @@ class Library:
         :param run_shacl_inference: if true, run SHACL inference on the ontology graph
         :type run_shacl_inference: bool
         """
-        bm = get_building_motif()
+        bm = require_store(self._bm)
         shape_col_id = self.get_shape_collection().id
         assert shape_col_id is not None  # this should always pass
-        shape_col = ShapeCollection.load(shape_col_id)
+        shape_col = ShapeCollection.load(shape_col_id, store=bm)
         graph_id = bm.table_connection.get_db_shape_collection(shape_col_id).graph_id
         for filename in get_ontology_files(directory):
             try:
@@ -592,9 +698,7 @@ class Library:
         # serialization stays readable.
         bind_prefixes(shape_col.graph)
         if run_shacl_inference:
-            shape_col.graph = shacl_inference(
-                shape_col.graph, engine=get_building_motif().shacl_engine
-            )
+            shape_col.graph = shacl_inference(shape_col.graph, engine=bm.shacl_engine)
         # infer shapes from any class/nodeshape candidates in the graph
         if infer_templates:
             shape_col.infer_templates(self)
@@ -606,6 +710,8 @@ class Library:
         overwrite: Optional[bool] = True,
         infer_templates: Optional[bool] = True,
         run_shacl_inference: Optional[bool] = True,
+        *,
+        store: "BuildingMOTIF",
     ) -> "Library":
         """
         Load a library from a directory.
@@ -628,22 +734,17 @@ class Library:
         """
 
         if not overwrite:
-            if cls._library_exists(directory.name):
+            if cls._library_exists(directory.name, store=store):
                 logging.info(
                     'Library "%s" is already loaded and overwrite=False; '
                     "returning the existing library without reloading.",
                     directory.name,
                 )
-                return Library.by_name(directory.name)
+                return Library.by_name(directory.name, store=store)
 
-        lib = cls.create(directory.name, overwrite=overwrite)
+        lib = cls.create(directory.name, overwrite=overwrite, store=store)
 
-        # read all .yml files
-        for file in directory.rglob("*.yml"):
-            # if .ipynb_checkpoints, skip; these are cached files that Jupyter creates
-            if ".ipynb_checkpoints" in file.parts:
-                continue
-            lib._read_yml_file(file)
+        lib._read_templates(directory)
         # load shape collections from all ontology files in the directory
         lib._load_shapes_from_directory(
             directory,
@@ -654,7 +755,9 @@ class Library:
         return lib
 
     @classmethod
-    def load_from_libraries_yml(cls, filename: str) -> List["Library"]:
+    def load_from_libraries_yml(
+        cls, filename: str, *, store: "BuildingMOTIF"
+    ) -> List["Library"]:
         """
         Loads *multiple* libraries from a properly-formatted 'libraries.yml'
         file. Mostly here to support the commandline tool; for a single library
@@ -668,17 +771,22 @@ class Library:
         with open(filename, "r") as f:
             libraries = yaml.load(f, Loader=yaml.FullLoader)
         validate_libraries_yaml(libraries)  # raises exception
-        return [_resolve_library_definition(desc) for desc in libraries]
+        return [_resolve_library_definition(desc, store=store) for desc in libraries]
 
     @staticmethod
-    def _library_exists(library_name: str) -> bool:
+    def _library_exists(library_name: str, *, store: "BuildingMOTIF") -> bool:
         """Checks whether a library with the given name exists in the database."""
-        bm = get_building_motif()
+        bm = require_store(store)
         try:
             bm.table_connection.get_db_library_by_name(library_name)
             return True
         except LibraryNotFound:
             return False
+
+    def _read_templates(self, directory: pathlib.Path) -> None:
+        for file in sorted(directory.rglob("*.yml")):
+            if ".ipynb_checkpoints" not in file.parts:
+                self._read_yml_file(file)
 
     def _read_yml_file(self, file: pathlib.Path):
         """Read a YML file into this library. Utility function for `_load_from_directory`."""
@@ -750,8 +858,6 @@ class Library:
         :rtype: Template
         """
         if self._bm is None:
-            if dependencies:
-                raise ValueError("Template dependencies require a stored library")
             if name in self._templates:
                 raise ValueError(f"Duplicate template: {name}")
             template = Template(
@@ -762,6 +868,10 @@ class Library:
                 _bm=None,
                 _library=self,
             )
+            for dep in dependencies or []:
+                template.add_dependency_by_name(
+                    dep.get("library", self.name), dep["template"], dep["args"]
+                )
             self._templates[name] = template
             return template
         assert self._id is not None
@@ -812,7 +922,7 @@ class Library:
         assert self._id is not None
         db_library = self._bm.table_connection.get_db_library(self._id)
         templates: List[DBTemplate] = db_library.templates
-        return [Template.load(t.id) for t in templates]
+        return [Template.load(t.id, store=self._bm) for t in templates]
 
     def get_shape_collection(self) -> ShapeCollection:
         """Get ShapeCollection from library.
@@ -827,7 +937,7 @@ class Library:
         # way we wont need an additional db query each time we call this function.
         db_library = self._bm.table_connection.get_db_library(self._id)
 
-        return ShapeCollection.load(db_library.shape_collection.id)
+        return ShapeCollection.load(db_library.shape_collection.id, store=self._bm)
 
     def get_template_by_name(self, name: str) -> Template:
         """Get template by name from library.
@@ -844,10 +954,12 @@ class Library:
             return self._templates[name]
         assert self._id is not None
         dbt = self._bm.table_connection.get_db_template_by_name(name, self._id)
-        return Template.load(dbt.id)
+        return Template.load(dbt.id, store=self._bm)
 
 
-def _resolve_library_definition(desc: Dict[str, Any]) -> "Library":
+def _resolve_library_definition(
+    desc: Dict[str, Any], *, store: "BuildingMOTIF"
+) -> "Library":
     """
     Loads a library from a description in libraries.yml
 
@@ -859,12 +971,12 @@ def _resolve_library_definition(desc: Dict[str, Any]) -> "Library":
         if not (spath.exists() and spath.is_dir()):
             raise FileNotFoundError(f"{spath} is not an existing directory")
         logging.info(f"Load local library {spath} (directory)")
-        return Library.from_directory(str(spath))
+        return Library.from_directory(str(spath), store=store)
     elif "ontology" in desc:
         ont = desc["ontology"]
         g = rdflib.Graph().parse(ont, format=rdflib.util.guess_format(ont))
         logging.info(f"Load library {ont} as ontology graph")
-        return Library.from_ontology(g)
+        return Library.from_ontology(g, store=store)
     elif "git" in desc:
         repo = desc["git"]["repo"]
         branch = desc["git"]["branch"]
@@ -876,8 +988,8 @@ def _resolve_library_definition(desc: Dict[str, Any]) -> "Library":
             )  # , depth=1)
             new_path = pathlib.Path(temp_loc) / pathlib.Path(path)
             if new_path.is_dir():
-                return _resolve_library_definition({"directory": new_path})
-            return _resolve_library_definition({"ontology": new_path})
+                return _resolve_library_definition({"directory": new_path}, store=store)
+            return _resolve_library_definition({"ontology": new_path}, store=store)
     raise ValueError(
         "a libraries.yml entry needs one of 'directory', 'ontology', or 'git'; "
         f"got {sorted(desc)}"

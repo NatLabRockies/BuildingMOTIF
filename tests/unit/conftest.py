@@ -6,7 +6,7 @@ import rdflib
 from sqlalchemy import create_engine
 from sqlalchemy.orm import scoped_session, sessionmaker
 
-from buildingmotif import BuildingMOTIF, get_building_motif
+from buildingmotif import BuildingMOTIF
 from buildingmotif.database.tables import Base as BuildingMotif_tables_base
 from buildingmotif.dataclasses.library import Library
 from buildingmotif.dataclasses.template import Template
@@ -41,8 +41,10 @@ class MockLibrary(Library):
     """
 
     @classmethod
-    def create(cls, name: str, overwrite: Optional[bool] = False) -> "MockLibrary":
-        bm = get_building_motif()
+    def create(
+        cls, name: str, overwrite: Optional[bool] = False, *, store=None, in_memory=None
+    ) -> "MockLibrary":
+        bm = store
         db_library = bm.table_connection.create_db_library(name)
         return cls(_id=db_library.id, _name=db_library.name, _bm=bm)
 
@@ -70,27 +72,22 @@ def bm():
     """
     BuildingMotif instance for tests involving dataclasses and API calls
     """
-    # Constructing the singleton hands back the existing instance if there is
-    # one, so a test that leaked one would silently give this fixture a
-    # database with content already in it. `clean_building_motif` and the api
-    # `building_motif` fixture have always guarded their setup this way.
-    BuildingMOTIF.clean()
     bm = BuildingMOTIF("sqlite://")
     # add tables to db
     bm.setup_tables()
 
     yield bm
     bm.close()
-    # clean up the singleton so that tables are re-created correctly later
-    BuildingMOTIF.clean()
 
 
 @pytest.fixture
-def shapes_library():
+def shapes_library(bm):
     """:py:func:`tests.unit.helpers.shapes_as_library`, as a fixture."""
+    from functools import partial
+
     from tests.unit.helpers import shapes_as_library
 
-    return shapes_as_library
+    return partial(shapes_as_library, store=bm)
 
 
 def pytest_generate_tests(metafunc):

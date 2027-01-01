@@ -2,16 +2,13 @@ import logging
 import os
 from pathlib import Path
 from typing import Iterable, Optional, Union
+from weakref import WeakSet
 
 from rdflib import Graph
 from rdflib.namespace import NamespaceManager
 from sqlalchemy import create_engine
 from sqlalchemy.orm import scoped_session, sessionmaker
 
-from buildingmotif.building_motif.singleton import (
-    Singleton,
-    SingletonNotInstantiatedException,
-)
 from buildingmotif.database.graph_connection import GraphConnection
 from buildingmotif.database.table_connection import TableConnection
 from buildingmotif.database.tables import Base as BuildingMOTIFBase
@@ -23,8 +20,34 @@ from buildingmotif.namespaces import bind_prefixes
 from buildingmotif.ontology_environment import OntologyEnvironment
 from buildingmotif.shacl import DEFAULT_SHACL_ENGINE, normalize_shacl_engine
 
+# Migration guard only. This never selects a store for a computation or write.
+_open_stores: WeakSet["BuildingMOTIF"] = WeakSet()
 
-class BuildingMOTIF(metaclass=Singleton):
+
+def creation_store(
+    store: Optional["BuildingMOTIF"], in_memory: Optional[bool]
+) -> Optional["BuildingMOTIF"]:
+    """Reject ambiguous legacy writes while a store is open."""
+    if store is not None:
+        if in_memory:
+            raise ValueError("Choose either store= or in_memory=True")
+        return require_store(store)
+    if in_memory is False or (in_memory is None and _open_stores):
+        raise ValueError(
+            "Implicit persistence was removed. Pass store=bm to persist or in_memory=True to detach."
+        )
+    return None
+
+
+def require_store(store: Optional["BuildingMOTIF"]) -> "BuildingMOTIF":
+    if store is None:
+        raise ValueError("A database lookup requires an explicit store=bm")
+    if store.closed:
+        raise RuntimeError("BuildingMOTIF store is closed")
+    return store
+
+
+class BuildingMOTIF:
     """Manages BuildingMOTIF data classes."""
 
     def __init__(
@@ -88,6 +111,7 @@ class BuildingMOTIF(metaclass=Singleton):
             raise ValueError(
                 "knowledge_index_path and knowledge_service are mutually exclusive"
             )
+        self.closed = False
         self.db_uri = db_uri
         self.shacl_engine = normalize_shacl_engine(shacl_engine)
         self.ontology_fetch_imports = ontology_fetch_imports
@@ -130,6 +154,8 @@ class BuildingMOTIF(metaclass=Singleton):
 
             self._knowledge = KnowledgeService.local(self, knowledge_index_path)
 
+        _open_stores.add(self)
+
     @property
     def has_knowledge(self) -> bool:
         """Return whether document indexing and retrieval are configured."""
@@ -163,6 +189,7 @@ class BuildingMOTIF(metaclass=Singleton):
 
     @property
     def session(self):
+        require_store(self)
         return self.Session()
 
     def setup_tables(self):
@@ -294,14 +321,13 @@ class BuildingMOTIF(metaclass=Singleton):
         stores to the block::
 
             with BuildingMOTIF("sqlite:///bldg.db") as bm:
-                model = Model.create("urn:bldg/")
+                model = Model.create("urn:bldg/", store=bm)
                 model.add_graph(g)
             # committed and closed here
 
         On a clean exit the session is committed; on an exception it is rolled
         back. Either way the instance is closed (which also reclaims orphaned
-        graphs) and the singleton is reset, so a later ``BuildingMOTIF(...)``
-        constructs a fresh instance instead of handing back this closed one.
+        graphs). Each handle owns its own connections.
 
         This matters because BuildingMOTIF spans two stores: triples are written
         through to Oxigraph immediately, while the rows that point at them live
@@ -332,15 +358,12 @@ class BuildingMOTIF(metaclass=Singleton):
                         exc_info=True,
                     )
         finally:
-            try:
-                self.close()
-            finally:
-                # drop the singleton so the next constructor call builds a new
-                # instance rather than returning this closed one
-                type(self).clean()
+            self.close()
 
     def close(self) -> None:
         """Close session and engine."""
+        if self.closed:
+            return
         if self._knowledge is not None:
             try:
                 self._knowledge.close()
@@ -365,19 +388,5 @@ class BuildingMOTIF(metaclass=Singleton):
                     self.session.close()
                 finally:
                     self.engine.dispose()
-
-
-def get_building_motif() -> "BuildingMOTIF":
-    """Returns singleton instance of BuildingMOTIF.
-
-    Requires that BuildingMOTIF has been instantiated before, otherwise raises
-    an exception.
-
-    :raises SingletonNotInstantiatedException: if buildingmotif hasn't been
-        instantiated
-    :return: singleton instance of buildingmotif
-    :rtype: BuildingMOTIF
-    """
-    if hasattr(BuildingMOTIF, "instance"):
-        return BuildingMOTIF.instance
-    raise SingletonNotInstantiatedException
+                    self.closed = True
+                    _open_stores.discard(self)

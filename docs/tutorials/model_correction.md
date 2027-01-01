@@ -31,16 +31,16 @@ from buildingmotif.dataclasses import Library, Model
 
 bm = BuildingMOTIF("sqlite://")
 BLDG = Namespace("urn:bldg/")
-model = Model.create(BLDG, description="A simple building model")
+model = Model.create(BLDG, description="A simple building model", store=bm)
 
 # `constraints` and Brick ship with BuildingMOTIF. Guideline 36 is a
 # repository library, so this tutorial expects a checkout for that directory.
-Library.from_ontology("constraints/constraints.ttl")
-Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
-Library.from_directory("../../libraries/ashrae/guideline36")
+Library.from_ontology("constraints/constraints.ttl", store=bm)
+Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
+Library.from_directory("../../libraries/ashrae/guideline36", store=bm)
 
 model.graph.parse("tutorial2_model.ttl", format="turtle")
-manifest = Library.from_ontology("tutorial2_manifest.ttl")
+manifest = Library.from_ontology("tutorial2_manifest.ttl", store=bm)
 model.manifest.add(manifest)
 ```
 

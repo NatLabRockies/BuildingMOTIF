@@ -12,25 +12,25 @@ from buildingmotif.namespaces import BMOTIF, BRICK
 
 
 def test_create_shape_collection(clean_building_motif):
-    shape_collection = ShapeCollection.create()
+    shape_collection = ShapeCollection.create(store=clean_building_motif)
 
     assert isinstance(shape_collection, ShapeCollection)
     assert isinstance(shape_collection.graph, rdflib.Graph)
 
 
 def test_load_shape(clean_building_motif):
-    shape_collection = ShapeCollection.create()
+    shape_collection = ShapeCollection.create(store=clean_building_motif)
     shape_collection.graph.add(
         (URIRef("http://example.org/alex"), RDF.type, FOAF.Person)
     )
 
-    result = ShapeCollection.load(shape_collection.id)
+    result = ShapeCollection.load(shape_collection.id, store=clean_building_motif)
     assert result.id == shape_collection.id
     assert isomorphic(result.graph, shape_collection.graph)
 
 
 def test_get_shapes_of_definition_type(clean_building_motif):
-    shape_collection = ShapeCollection.create()
+    shape_collection = ShapeCollection.create(store=clean_building_motif)
     shape_collection.graph.parse(
         data="""
     @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -67,7 +67,7 @@ def test_get_shapes_of_definition_type(clean_building_motif):
 
 
 def test_get_shapes_of_domain(clean_building_motif):
-    shape_collection = ShapeCollection.create()
+    shape_collection = ShapeCollection.create(store=clean_building_motif)
     shape_collection.graph.parse(
         data="""
     @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -101,9 +101,11 @@ def test_get_shapes_of_domain(clean_building_motif):
 
 
 def test_shape_collection_resolve_imports(clean_building_motif):
-    Library.from_ontology("tests/unit/fixtures/Brick.ttl")
-    Library.from_ontology("constraints/constraints.ttl")
-    lib = Library.from_ontology("tests/unit/fixtures/shapes/import_test.ttl")
+    Library.from_ontology("tests/unit/fixtures/Brick.ttl", store=clean_building_motif)
+    Library.from_ontology("constraints/constraints.ttl", store=clean_building_motif)
+    lib = Library.from_ontology(
+        "tests/unit/fixtures/shapes/import_test.ttl", store=clean_building_motif
+    )
     sc = lib.get_shape_collection()
     new_sc = sc.resolve_imports()
     assert new_sc is not None
@@ -111,8 +113,12 @@ def test_shape_collection_resolve_imports(clean_building_motif):
 
 
 def test_get_shapes_for_class(clean_building_motif):
-    brick = Library.from_ontology("tests/unit/fixtures/Brick1.3rc1-equip-only.ttl")
-    lib = Library.from_ontology("tests/unit/fixtures/shapes/shape1.ttl")
+    brick = Library.from_ontology(
+        "tests/unit/fixtures/Brick1.3rc1-equip-only.ttl", store=clean_building_motif
+    )
+    lib = Library.from_ontology(
+        "tests/unit/fixtures/shapes/shape1.ttl", store=clean_building_motif
+    )
     sc = lib.get_shape_collection()
     shapes = sc.get_shapes_about_class(BRICK["VAV"], [brick.get_shape_collection()])
     assert len(shapes) == 2
@@ -175,7 +181,9 @@ def test_shape_to_query(clean_building_motif, shape_name, query_clauses):
 
     g = Graph()
 
-    lib = Library.from_ontology("tests/unit/fixtures/shape_to_query/shapes.ttl")
+    lib = Library.from_ontology(
+        "tests/unit/fixtures/shape_to_query/shapes.ttl", store=clean_building_motif
+    )
     sc = lib.get_shape_collection()
 
     query = sc.shape_to_query(URIRef(f"urn:shapes_to_query/{shape_name}"))

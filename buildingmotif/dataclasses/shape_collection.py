@@ -13,7 +13,7 @@ from rdflib import RDF, RDFS, Graph, URIRef
 from rdflib.paths import ZeroOrMore, ZeroOrOne
 from rdflib.term import Node
 
-from buildingmotif import get_building_motif
+from buildingmotif.building_motif.building_motif import creation_store, require_store
 from buildingmotif.namespaces import BMOTIF, OWL, SH
 from buildingmotif.ontology_environment import (
     OntologyImportsNotFound,
@@ -46,13 +46,20 @@ class ShapeCollection:
     _bm: Optional["BuildingMOTIF"] = field(compare=False)
 
     @classmethod
-    def create(cls) -> "ShapeCollection":
+    def create(
+        cls,
+        *,
+        store: Optional["BuildingMOTIF"] = None,
+        in_memory: Optional[bool] = None,
+    ) -> "ShapeCollection":
         """Create a new ShapeCollection.
 
         :return: new ShapeCollection
         :rtype: ShapeCollection
         """
-        bm = get_building_motif()
+        bm = creation_store(store, in_memory)
+        if bm is None:
+            return cls(None, Graph(), None)
         db_shape_collection = bm.table_connection.create_db_shape_collection()
         graph = bm.graph_connection.create_graph(
             db_shape_collection.graph_id, rdflib.Graph()
@@ -61,7 +68,7 @@ class ShapeCollection:
         return cls(_id=db_shape_collection.id, graph=graph, _bm=bm)
 
     @classmethod
-    def load(cls, id: int) -> "ShapeCollection":
+    def load(cls, id: int, *, store: "BuildingMOTIF") -> "ShapeCollection":
         """Get ShapeCollection from database by id.
 
         :param id: ShapeCollection id
@@ -69,7 +76,7 @@ class ShapeCollection:
         :return: ShapeCollection
         :rtype: ShapeCollection
         """
-        bm = get_building_motif()
+        bm = require_store(store)
         db_shape_collection = bm.table_connection.get_db_shape_collection(id)
         graph = bm.graph_connection.get_graph(db_shape_collection.graph_id)
 
@@ -190,9 +197,7 @@ class ShapeCollection:
                     ", ".join(missing_imports),
                 )
 
-        new_sc = ShapeCollection.create()
-        new_sc.add_graph(resolved)
-        return new_sc
+        return ShapeCollection(None, resolved, None)
 
     @classmethod
     def _get_subclasses_of_definition_type(
@@ -239,41 +244,39 @@ class ShapeCollection:
         :type library: Library
         """
         bm = self._bm
-        if bm is None:
-            raise ValueError("Template inference requires a stored shape collection")
         logger = logging.getLogger(__name__)
         imports_closure = copy_graph(self.graph)
-        try:
-            bm.ontology_environment.import_dependencies(
-                imports_closure,
-                fetch_missing=bm.ontology_fetch_imports,
-            )
-        except Exception as e:
-            logger.warning(
-                "Could not resolve imports through ontoenv (%s). "
-                "Inferring templates from the local graph only.",
-                e,
-            )
-            imports_closure = copy_graph(self.graph)
-
         dependency_graphs: dict[str, Graph] = {}
-
-        for dependency in self.graph.objects(predicate=rdflib.OWL.imports):
+        if bm is not None:
             try:
-                dependency_graphs[str(dependency)] = bm.ontology_environment.graph_copy(
-                    str(dependency)
+                bm.ontology_environment.import_dependencies(
+                    imports_closure,
+                    fetch_missing=bm.ontology_fetch_imports,
                 )
-            except UnresolvedImportError as e:
-                # Only an import ontoenv knows it could not resolve is expected
-                # here and skippable -- template inference simply proceeds
-                # without that dependency's shapes. Anything else (a storage
-                # error, a malformed IRI) is a real failure and propagates:
-                # ontoenv >=0.6 types this case precisely so that catching it
-                # no longer swallows those too.
+            except Exception as e:
                 logger.warning(
-                    f"An ontology could not resolve a dependency on {dependency} ({e}). Check this is loaded into BuildingMOTIF"
+                    "Could not resolve imports through ontoenv (%s). "
+                    "Inferring templates from the local graph only.",
+                    e,
                 )
-                continue
+                imports_closure = copy_graph(self.graph)
+
+            for dependency in self.graph.objects(predicate=rdflib.OWL.imports):
+                try:
+                    dependency_graphs[
+                        str(dependency)
+                    ] = bm.ontology_environment.graph_copy(str(dependency))
+                except UnresolvedImportError as e:
+                    # Only an import ontoenv knows it could not resolve is expected
+                    # here and skippable -- template inference simply proceeds
+                    # without that dependency's shapes. Anything else (a storage
+                    # error, a malformed IRI) is a real failure and propagates:
+                    # ontoenv >=0.6 types this case precisely so that catching it
+                    # no longer swallows those too.
+                    logger.warning(
+                        f"An ontology could not resolve a dependency on {dependency} ({e}). Check this is loaded into BuildingMOTIF"
+                    )
+                    continue
 
         class_candidates = set(self.graph.subjects(rdflib.RDF.type, rdflib.OWL.Class))
         shape_candidates = set(

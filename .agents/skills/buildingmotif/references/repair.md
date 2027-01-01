@@ -33,7 +33,7 @@ everything below — mirror their structure when demonstrating a workflow:
   → validate → witnesses → gated proposals → apply → lift to templates.
 - **`Existing-model-validation-with-pyshifty.ipynb`** — validates a *real* Medium Office
   model, then a **repair playground** with labelled experiments (A–G): browse ranked
-  proposals, apply-and-`advance`, reuse-vs-mint, `as_templates`, `all_repair_templates`,
+  proposals, patch evaluation, reuse-vs-mint, `as_templates`, `all_repair_templates`,
   deep recursive synthesis, and deletion-direction `sh:not`. Point users here to poke at
   a live graph.
 
@@ -246,11 +246,7 @@ Each iteration:
 6. Repeat until `ctx.valid` (or until a failure turns out to be a wrong *shape*, not a
    wrong model — `writing_shapes.md`).
 
-The pyshifty session API lets you re-validate the patched graph in place before
-committing it to the model — `p.advance()` returns a new session over
-`G ⊕ ΔG` whose `.witnesses()` is the next-iteration horizon (see "Applying a repair"
-below). Use it to confirm a fix worked and to preview the next failures without a full
-re-validate round trip.
+Use `base = model.analyze()` with the same manifest and compare alternatives with `base.evaluate(p.patch)`. Check both resolved and introduced findings.
 
 ### Asking the user
 
@@ -291,14 +287,13 @@ Other entry points:
 **Direct application** (no naming step — use for deletions or when nothing is minted):
 
 ```python
-patched = p.apply()        # returns G ⊕ ΔG as a fresh graph; mutates nothing
-session2 = p.advance()     # a new session over G ⊕ ΔG
-len(session2.witnesses())  # confirm the violation is gone
+trial = model.analyze().evaluate(p.patch)
+print(trial.resolved, trial.introduced, trial.remaining)
+candidate = p.patch.apply(model)
+next_base = candidate.analyze()
 ```
 
-Both default to the session the proposal came out of, so you do not pass one. Only supply an
-explicit `p.apply(session)` if you are driving a session you built yourself — a proposal built
-by hand, with no originating session, raises `ValueError` telling you to pass one.
+The candidate is detached. Save only after checking its claims against the evidence.
 
 `p.outcome.fixed` / `p.outcome.introduced` record exactly what the gate proved.
 

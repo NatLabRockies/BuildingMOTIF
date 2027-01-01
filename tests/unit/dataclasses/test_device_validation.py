@@ -41,11 +41,11 @@ def assert_name_issue(result, kind):
 
 @pytest.mark.parametrize("explicit", [False, True], ids=["manifest", "collections"])
 def test_device_alternatives(bm, explicit):
-    library = shapes_as_library(device_shapes())
+    library = shapes_as_library(device_shapes(), store=bm)
     collections = [library.get_shape_collection()] if explicit else None
 
     def device(uri, name=None):
-        model = Model.create(uri)
+        model = Model.create(uri, store=bm)
         model.manifest.add(library)
         model.add_triples((EX.pump, RDF.type, EX.Device))
         if name is not None:
@@ -93,9 +93,9 @@ def test_prepare_once_and_explain_lazily():
 
 
 def test_manifest_snapshot_survives_removal(bm):
-    model = Model.create(EX.base)
+    model = Model.create(EX.base, store=bm)
     model.add_triples((EX.pump, RDF.type, EX.Device))
-    model.manifest.add(shapes_as_library(device_shapes()))
+    model.manifest.add(shapes_as_library(device_shapes(), store=bm))
     prepared = prepare(manifest=model.manifest)
     model.manifest.clear()
     assert_name_issue(prepared.validate(model.graph), shifty.ConstraintKind.Cardinality)

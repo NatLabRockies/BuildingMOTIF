@@ -15,15 +15,12 @@ def bm():
     """
     BuildingMotif instance for tests involving dataclasses and API calls
     """
-    BuildingMOTIF.clean()
     bm = BuildingMOTIF("sqlite://")
     # add tables to db
     bm.setup_tables()
 
     yield bm
     bm.close()
-    # clean up the singleton so that tables are re-created correctly later
-    BuildingMOTIF.clean()
 
 
 def pytest_generate_tests(metafunc):

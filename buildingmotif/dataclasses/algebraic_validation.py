@@ -460,7 +460,7 @@ def _make_resolve_library() -> "Library":
 
     from buildingmotif.dataclasses import Library
 
-    return Library.create(f"resolve_{token_hex(4)}")
+    return Library.in_memory(f"resolve_{token_hex(4)}")
 
 
 @dataclass(frozen=True)
@@ -887,14 +887,6 @@ class RepairProposal:
             none (only possible for one built by hand)
         """
         return self._resolve_session(session).apply(self.to_delta())
-
-    def advance(self, session=None):
-        """Return a new pyshifty repair session over ``G ⊕ ΔG``.
-
-        :param session: as for :py:meth:`apply`; defaults to the session this
-            proposal came from.
-        """
-        return self._resolve_session(session).advance(self.to_delta())
 
 
 @dataclass(eq=False)
@@ -2221,7 +2213,7 @@ class AlgebraicValidationContext:
         and without rebuilding a context: the session keeps its own snapshot, so
         the current context stays valid and comparable afterwards.
 
-        Use this instead of ``proposal.advance()`` when the question is whether
+        Use this when the question is whether
         to accept a proposal. ``advance()`` builds a whole new repair session
         over ``G ⊕ ΔG`` (and a caller then usually rebuilds the
         :class:`AlgebraicValidationContext` on top of it); ``preview`` reuses

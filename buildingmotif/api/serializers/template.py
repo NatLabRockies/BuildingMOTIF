@@ -1,5 +1,6 @@
 from typing import List, Union
 
+from flask import current_app
 from typing_extensions import NotRequired, TypedDict
 
 from buildingmotif.database.tables import DBTemplate
@@ -61,7 +62,9 @@ def _serialize(template: DBTemplate, include_parameters: bool = False) -> Templa
     }
 
     if include_parameters:
-        parameters = Template.load(template.id).parameters
+        parameters = Template.load(
+            template.id, store=current_app.building_motif
+        ).parameters
         res["parameters"] = sorted(
             list(parameters)
         )  # make it serzialiable and determintistic

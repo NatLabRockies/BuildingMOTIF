@@ -33,8 +33,8 @@ PROJECT_DIR = Path(__file__).resolve().parents[3]
 
 def test_get_all_models(client, building_motif):
     # Setup
-    Model.create(uri="urn:my_model", description="the best model")
-    Model.create(uri="https://example.com")
+    Model.create(uri="urn:my_model", description="the best model", store=building_motif)
+    Model.create(uri="https://example.com", store=building_motif)
 
     # Act
     results = client.get("/models")
@@ -56,7 +56,7 @@ def test_get_all_models(client, building_motif):
 
 def test_get_model(client, building_motif):
     # Setup
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
 
     # Act
     results = client.get(f"/models/{model.id}")
@@ -84,7 +84,7 @@ def test_get_model_not_found(client):
 
 def test_get_model_graph(client, building_motif):
     # Setup
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
     model.add_graph(Graph().parse(data=graph_data, format="ttl"))
     excepted_graph = to_isomorphic(model.graph)
     building_motif.session.commit()
@@ -109,7 +109,7 @@ def test_get_model_graph_not_found(client):
 
 def test_update_model_graph_overwrite(client, building_motif):
     # Set up
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
     assert isomorphic(model.graph, default_graph)
 
     # Action
@@ -118,7 +118,7 @@ def test_update_model_graph_overwrite(client, building_motif):
         data=graph_data,
         headers={"Content-Type": "application/xml"},
     )
-    model = Model.load(model.id)
+    model = Model.load(model.id, store=building_motif)
 
     # Assert
     assert results.status_code == 200
@@ -130,7 +130,7 @@ def test_update_model_graph_overwrite(client, building_motif):
 
 def test_update_model_graph_append(client, building_motif):
     # Set up
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
     assert isomorphic(model.graph, default_graph)
 
     # Action
@@ -139,7 +139,7 @@ def test_update_model_graph_append(client, building_motif):
         data=graph_data,
         headers={"Content-Type": "application/xml"},
     )
-    model = Model.load(model.id)
+    model = Model.load(model.id, store=building_motif)
 
     # Assert
     assert results.status_code == 200
@@ -165,7 +165,7 @@ def test_update_model_graph_not_found(client, building_motif):
 
 def test_update_model_graph_no_header(client, building_motif):
     # Set up
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
     assert isomorphic(model.graph, default_graph)
 
     # Action
@@ -177,7 +177,7 @@ def test_update_model_graph_no_header(client, building_motif):
 
 def test_update_model_graph_bad_graph_value(client, building_motif):
     # Set up
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
     assert isomorphic(model.graph, default_graph)
 
     # Action
@@ -205,7 +205,7 @@ def test_create_model(client, building_motif):
     assert results.json["name"] == "https://example.com"
     assert results.json["description"] == ""
 
-    assert isinstance(Model.load(results.json["id"]), Model)
+    assert isinstance(Model.load(results.json["id"], store=building_motif), Model)
 
 
 def test_create_model_with_description(client, building_motif):
@@ -222,7 +222,7 @@ def test_create_model_with_description(client, building_motif):
     assert results.json["name"] == "https://example.com"
     assert results.json["description"] == "it's so cool"
 
-    assert isinstance(Model.load(results.json["id"]), Model)
+    assert isinstance(Model.load(results.json["id"], store=building_motif), Model)
 
 
 def test_create_model_no_json(client, building_motif):
@@ -256,17 +256,23 @@ def test_create_model_bad_name(client, building_motif):
 def test_validate_model(client, building_motif, shacl_engine):
     building_motif.shacl_engine = shacl_engine
     # Set up
-    brick = Library.from_ontology("tests/unit/fixtures/Brick.ttl")
+    brick = Library.from_ontology("tests/unit/fixtures/Brick.ttl", store=building_motif)
     assert brick is not None
-    library_1 = Library.from_ontology("tests/unit/fixtures/shapes/shape1.ttl")
+    library_1 = Library.from_ontology(
+        "tests/unit/fixtures/shapes/shape1.ttl", store=building_motif
+    )
     assert library_1 is not None
-    library_2 = Library.from_directory("tests/unit/fixtures/templates")
+    library_2 = Library.from_directory(
+        "tests/unit/fixtures/templates", store=building_motif
+    )
     assert library_2 is not None
-    brick = Library.from_ontology("tests/unit/fixtures/Brick.ttl", overwrite=False)
+    brick = Library.from_ontology(
+        "tests/unit/fixtures/Brick.ttl", overwrite=False, store=building_motif
+    )
     assert brick is not None
 
     BLDG = Namespace("urn:building/")
-    model = Model.create(uri=BLDG)
+    model = Model.create(uri=BLDG, store=building_motif)
     model.add_triples((BLDG["vav1"], A, BRICK.VAV))
 
     # Action
@@ -323,7 +329,9 @@ def test_validate_model(client, building_motif, shacl_engine):
 def test_validate_model_bad_model_id(client, building_motif, shacl_engine):
     building_motif.shacl_engine = shacl_engine
     # Set up
-    library = Library.from_ontology("tests/unit/fixtures/shapes/shape1.ttl")
+    library = Library.from_ontology(
+        "tests/unit/fixtures/shapes/shape1.ttl", store=building_motif
+    )
     assert library is not None
 
     # Action
@@ -337,9 +345,9 @@ def test_validate_model_bad_model_id(client, building_motif, shacl_engine):
     assert results.status_code == 404
 
 
-def test_validate_model_bad_shacl_engine(client):
+def test_validate_model_bad_shacl_engine(client, building_motif):
     BLDG = Namespace("urn:building/")
-    model = Model.create(uri=BLDG)
+    model = Model.create(uri=BLDG, store=building_motif)
 
     results = client.post(
         f"/models/{model.id}/validate?shacl_engine=bad-engine",
@@ -355,7 +363,7 @@ def test_validate_model_no_args(client, building_motif, shacl_engine):
     building_motif.shacl_engine = shacl_engine
     # Set up
     BLDG = Namespace("urn:building/")
-    model = Model.create(uri=BLDG)
+    model = Model.create(uri=BLDG, store=building_motif)
 
     # Action
     results = client.post(
@@ -375,7 +383,7 @@ def test_validate_model_no_library_ids(client, building_motif, shacl_engine):
     building_motif.shacl_engine = shacl_engine
     # Set up
     BLDG = Namespace("urn:building/")
-    model = Model.create(uri=BLDG)
+    model = Model.create(uri=BLDG, store=building_motif)
 
     # Action
     results = client.post(
@@ -395,7 +403,7 @@ def test_validate_model_no_library_ids(client, building_motif, shacl_engine):
 def test_validate_model_bad_library_ids(client, building_motif):
     # Set up
     BLDG = Namespace("urn:building/")
-    model = Model.create(uri=BLDG)
+    model = Model.create(uri=BLDG, store=building_motif)
 
     # Action
     results = client.post(
@@ -410,10 +418,12 @@ def test_validate_model_bad_library_ids(client, building_motif):
 
 def test_validate_model_bad_args(client, building_motif):
     # Set up
-    library = Library.from_ontology("tests/unit/fixtures/shapes/shape1.ttl")
+    library = Library.from_ontology(
+        "tests/unit/fixtures/shapes/shape1.ttl", store=building_motif
+    )
     assert library is not None
     BLDG = Namespace("urn:building/")
-    model = Model.create(uri=BLDG)
+    model = Model.create(uri=BLDG, store=building_motif)
 
     # Action 1
     results = client.post(
@@ -444,14 +454,16 @@ def test_validate_model_bad_args(client, building_motif):
 def test_validate_model_against_shapes(client, building_motif, shacl_engine):
     building_motif.shacl_engine = shacl_engine
     # Load libraries
-    Library.from_ontology(str(PROJECT_DIR / "libraries/brick/Brick.ttl"))
+    Library.from_ontology(
+        str(PROJECT_DIR / "libraries/brick/Brick.ttl"), store=building_motif
+    )
     ashrae_g36 = Library.from_directory(
-        str(PROJECT_DIR / "libraries/ashrae/guideline36/")
+        str(PROJECT_DIR / "libraries/ashrae/guideline36/"), store=building_motif
     )
 
     # build model
     BLDG = Namespace("http://example.org/building/")
-    medium_office_model = Model.create(BLDG)
+    medium_office_model = Model.create(BLDG, store=building_motif)
     medium_office_model.graph.parse(
         PROJECT_DIR
         / "notebooks/mediumOffice-validation/mediumOffice_brick_compiled.ttl",
@@ -461,7 +473,8 @@ def test_validate_model_against_shapes(client, building_motif, shacl_engine):
         str(
             PROJECT_DIR
             / "notebooks/mediumOffice-validation/constraints/mediumOffice_constraints.ttl"
-        )
+        ),
+        store=building_motif,
     )
     medium_office_model.manifest.add(constraints)
 

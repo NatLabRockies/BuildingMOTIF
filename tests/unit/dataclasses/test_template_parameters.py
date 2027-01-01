@@ -17,7 +17,7 @@ from buildingmotif.dataclasses import Library
 
 @pytest.fixture
 def lib(bm: BuildingMOTIF):
-    return Library.from_directory("tests/unit/fixtures/templates")
+    return Library.from_directory("tests/unit/fixtures/templates", store=bm)
 
 
 @pytest.fixture

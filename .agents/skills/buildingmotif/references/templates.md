@@ -118,9 +118,9 @@ existing `ShapeCollection` on demand:
 
 ```python
 from buildingmotif.dataclasses import ShapeCollection, Library
-sc = ShapeCollection.create()
+sc = ShapeCollection.create(store=bm)
 sc.graph.parse(data=my_shapes_turtle, format="turtle")
-lib = Library.create("my-library")
+lib = Library.create("my-library", store=bm)
 sc.infer_templates(lib)          # templates appear in lib
 ```
 
@@ -145,11 +145,11 @@ bm = BuildingMOTIF("sqlite://")   # tables are created automatically
 #    templates other libraries depend on. By default (ontology_fetch_imports=True)
 #    OntoEnv also resolves Brick's owl:imports (REC, QUDT pieces); pass
 #    fetch_imports=False to load just Brick faster if you only need class templates.
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
 
 # 2. then libraries that depend on it. guideline36 is repo-only (not packaged) —
 #    load it from a clone, or git-load it (see "Getting repo-only libraries" below).
-g36 = Library.from_directory("/path/to/clone/libraries/ashrae/guideline36")  # 115 templates
+g36 = Library.from_directory("/path/to/clone/libraries/ashrae/guideline36", store=bm)  # 115 templates
 ```
 
 Deviating from this recipe is the top cause of
@@ -173,7 +173,7 @@ three options, all of which end in a directory or ontology graph that
        branch: main
        path: libraries/ashrae/guideline36
    ```
-   then `Library.load_from_libraries_yml("libraries.yml")`. The CLI equivalent is
+   then `Library.load_from_libraries_yml("libraries.yml", store=bm)`. The CLI equivalent is
    `buildingmotif load -l libraries.yml` (use `uvx buildingmotif` to run without a
    persistent install). `buildingmotif get_default_libraries_yml` writes a sample
    `libraries.default.yml` in the cwd showing all three keys (`directory`, `ontology`,
@@ -190,12 +190,12 @@ raw string will be misread as a filename:
 ```python
 import rdflib
 g = rdflib.Graph(); g.parse(data=turtle_string, format="turtle")
-lib = Library.from_ontology(g)
+lib = Library.from_ontology(g, store=bm)
 ```
 
 Brick load takes **seconds**, not minutes. Persist it if you want: use a file URI
 (`BuildingMOTIF("sqlite:///bm.db")`) once, then on later runs
-`Library.by_name("Brick")` (loads the previously-stored DB record by name).
+`Library.by_name("Brick", store=bm)` (loads the previously-stored DB record by name).
 
 ## Finding the right template
 
@@ -359,9 +359,7 @@ unbound optional *anywhere*, even when its other terms are bound). Pass
 `IncompleteTemplateError` (a `ValueError`) rather than silently handing back a template.
 
 ```{note}
-The older `t.evaluate(bindings)` returns a `Template` *or* a `Graph` depending on whether
-the bindings happened to cover every parameter, which is why old code is full of
-`isinstance` checks. It still works but is deprecated — use `substitute()`/`to_graph()`.
+V2 removed `t.evaluate(bindings)`. Call `t.substitute(bindings)` for a template and `.to_graph()` for a complete graph.
 ```
 
 `t.fill(BLDG)` autogenerates bindings (`name_a1b2c3`). It's for smoke tests and demos.

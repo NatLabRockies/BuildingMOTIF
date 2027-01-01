@@ -19,6 +19,7 @@ parts:
   - file: tutorials/template_writing.ipynb
 - caption: Guides
   chapters:
+  - file: guides/v2-migration.md
   - file: guides/csv-import.md
   - file: guides/ingress-bacnet-to-brick.md
   - file: guides/generating-queries.md

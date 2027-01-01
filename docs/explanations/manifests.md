@@ -57,7 +57,7 @@ shapes = rdflib.Graph().parse(data="""
 <urn:my/site-requirements> a owl:Ontology .
 <urn:my/site-requirements#ahu> a sh:NodeShape ; sh:targetClass brick:AHU .
 """)
-model.manifest.add(Library.from_ontology(shapes))
+model.manifest.add(Library.from_ontology(shapes, store=bm))
 ```
 
 The library's name is the URI of that declaration, and that URI is what appears in the

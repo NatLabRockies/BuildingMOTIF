@@ -41,7 +41,7 @@ def test_local_library_template_and_validation():
     assert lib.get_template_by_name("pump").defining_library is lib
     model.add_graph(template.substitute({"name": EX.pump}).to_graph())
     assert not model.validate().conforms
-    assert (EX.pump, RDF.type, EX.Device) in model.compile().graph
+    assert (EX.pump, RDF.type, EX.Device) in model.compile().union
     model.add_triples((EX.pump, EX.name, Literal("A")))
     assert model.validate().conforms
     assert (EX.pump, RDF.type, EX.Device) not in model.graph
@@ -89,7 +89,7 @@ def test_detached_copies_and_manifest_membership(tmp_path):
 
 
 def test_local_imports_only_use_explicit_members(bm):
-    stored = Library.create(str(EX.dependency))
+    stored = Library.create(str(EX.dependency), store=bm)
     root = Library.in_memory(
         str(EX.root), Graph().add((EX.root, OWL.imports, EX.dependency))
     )
@@ -111,18 +111,18 @@ def test_local_imports_only_use_explicit_members(bm):
     model.manifest.remove(dep)
     with pytest.raises(OntologyImportsNotFound):
         prepare(manifest=model.manifest)
-    assert Library.by_name(str(EX.dependency)).id == stored.id
+    assert Library.by_name(str(EX.dependency), store=bm).id == stored.id
     with pytest.raises(LibraryNotFound):
-        Library.by_name(str(EX.root))
+        Library.by_name(str(EX.root), store=bm)
     with pytest.raises(ModelNotFound):
-        Model.load(name=str(EX.model))
+        Model.load(name=str(EX.model), store=bm)
 
 
 def test_stored_model_inference(bm):
     from tests.unit.helpers import shapes_as_library
 
-    model = Model.create(EX.model)
-    model.manifest.add(shapes_as_library(rules()))
+    model = Model.create(EX.model, store=bm)
+    model.manifest.add(shapes_as_library(rules(), store=bm))
     model.add_triples((EX.pump, RDF.type, EX.Pump))
     assert set(model.infer().inferred) == {(EX.pump, RDF.type, EX.Device)}
     assert (EX.pump, RDF.type, EX.Device) not in model.graph
@@ -145,7 +145,7 @@ def test_local_rule_prefixes_survive_manifest_union():
     derived = (EX.pump, RDF.type, EX.Device)
     assert derived in model.infer().inferred
     assert derived in prepare(manifest=model.manifest).infer(model.graph).inferred
-    assert derived in model.compile().graph
+    assert derived in model.compile().union
 
     embedded = Model.create(EX.model, in_memory=True)
     embedded.graph.bind("plant", EX)

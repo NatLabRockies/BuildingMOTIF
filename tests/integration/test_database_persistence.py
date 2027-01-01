@@ -17,12 +17,12 @@ def test_database_persistence(tmpdir):
     bm.setup_tables()
 
     # create objects
-    library = Library.create("my_library")
+    library = Library.create("my_library", store=bm)
     template = library.create_template("my_template")
     template.body.add(EXAMPLE_TRIPLE)
     shape = library.get_shape_collection()
     shape.graph.add(EXAMPLE_TRIPLE)
-    model = Model.create(uri="https://example.com")
+    model = Model.create(uri="https://example.com", store=bm)
     model.graph.add(EXAMPLE_TRIPLE)
 
     # snapshot graph contents before closing (store-backed views become
@@ -34,13 +34,12 @@ def test_database_persistence(tmpdir):
     # close bm
     bm.session.commit()
     bm.close()
-    BuildingMOTIF.clean()
 
     # reopen bm and ensure the object are preserved
-    BuildingMOTIF(db_path)
-    reloaded_library = Library.load(library.id)
+    bm = BuildingMOTIF(db_path)
+    reloaded_library = Library.load(library.id, store=bm)
     reloaded_template = reloaded_library.get_templates()[0]
-    reloaded_model = Model.load(model.id)
+    reloaded_model = Model.load(model.id, store=bm)
     reloaded_shape = reloaded_library.get_shape_collection()
 
     assert reloaded_library == library
@@ -50,3 +49,4 @@ def test_database_persistence(tmpdir):
     assert isomorphic(reloaded_shape.graph, shape_graph_snapshot)
     assert reloaded_model == model
     assert isomorphic(reloaded_model.graph, model_graph_snapshot)
+    bm.close()

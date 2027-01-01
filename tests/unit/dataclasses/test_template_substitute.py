@@ -16,7 +16,7 @@ BLDG = Namespace("urn:building/")
 
 @pytest.fixture
 def lib(bm: BuildingMOTIF):
-    return Library.from_directory("tests/unit/fixtures/templates")
+    return Library.from_directory("tests/unit/fixtures/templates", store=bm)
 
 
 @pytest.fixture
@@ -194,32 +194,11 @@ def test_to_graph_does_not_mutate_the_template(opt_vav):
     assert len(filled.to_graph()) == len(filled.to_graph())
 
 
-# -- evaluate() still works, but is deprecated ---------------------------
-
-
-def test_evaluate_is_deprecated_but_unchanged(zone):
-    with pytest.warns(DeprecationWarning, match="substitute"):
-        result = zone.evaluate({"name": BLDG["zone1"], "cav": BLDG["cav1"]})
-    assert isinstance(result, Graph), "evaluate() must keep its old return type"
-
-
-def test_evaluate_still_returns_template_when_partial(zone):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = zone.evaluate({"name": BLDG["zone1"]})
-    assert isinstance(result, Template)
-
-
-def test_evaluate_and_substitute_agree(zone):
-    """The deprecated path is implemented in terms of the new one, so the two
-    must produce the same graph."""
-    bindings = {"name": BLDG["zone1"], "cav": BLDG["cav1"]}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        old = zone.evaluate(bindings)
-    new = zone.substitute(bindings).to_graph()
-    assert isinstance(old, Graph)
-    assert set(old) == set(new)
+def test_use_substitute_instead_of_evaluate(zone):
+    assert not hasattr(zone, "evaluate")
+    partial = zone.substitute({"name": BLDG["zone1"]})
+    assert isinstance(partial, Template)
+    assert isinstance(partial.substitute({"cav": BLDG["cav1"]}).to_graph(), Graph)
 
 
 def test_fill_still_returns_a_graph(zone):

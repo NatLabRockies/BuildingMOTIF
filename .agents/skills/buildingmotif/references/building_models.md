@@ -95,10 +95,10 @@ BLDG = Namespace("urn:bldg/")
 #    Either write one (writing_templates.md), reuse a repo library (guideline36, 223p),
 #    or just load Brick — its class templates (brick:AHU, brick:VAV, ...) are decompiled
 #    from the ontology automatically.
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
 
 # 2. Create the MODEL shell with Model.create (gives it a namespace + ontology decl).
-model = Model.create(BLDG, description="My building model")
+model = Model.create(BLDG, description="My building model", store=bm)
 
 # 3. Build the graph with TemplateBuilderContext, binding parameters to REAL identifiers.
 context = TemplateBuilderContext(BLDG)
@@ -134,7 +134,7 @@ templates, or `inline_dependencies()` raises `TemplateNotFound` naming a Brick c
 ## 2. `Model.create` — the model shell
 
 ```python
-model = Model.create(BLDG, description="Small office building")
+model = Model.create(BLDG, description="Small office building", store=bm)
 ```
 
 `Model.create(uri, description="")` takes a namespace (a `rdflib.Namespace` or URI string)

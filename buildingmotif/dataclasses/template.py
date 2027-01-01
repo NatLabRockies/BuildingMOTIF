@@ -12,18 +12,18 @@ from typing import (
     TYPE_CHECKING,
     Dict,
     Generator,
+    Iterable,
     List,
     Optional,
     Set,
     Tuple,
-    Union,
     overload,
 )
 
 import rdflib
 from rdflib.term import Node
 
-from buildingmotif import get_building_motif
+from buildingmotif.building_motif.building_motif import require_store
 from buildingmotif.database.errors import TemplateDependencyNotFound, TemplateNotFound
 from buildingmotif.dataclasses.model import Model
 from buildingmotif.namespaces import bind_prefixes
@@ -69,8 +69,12 @@ class Template:
     _bm: Optional["BuildingMOTIF"] = field(compare=False)
     _library: Optional["Library"] = field(default=None, compare=False, repr=False)
 
+    _dependencies: List["Dependency"] = field(
+        default_factory=list, compare=False, repr=False
+    )
+
     @classmethod
-    def load(cls, id: int) -> "Template":
+    def load(cls, id: int, *, store: "BuildingMOTIF") -> "Template":
         """Load template from database.
 
         :param id: id of template
@@ -78,7 +82,7 @@ class Template:
         :return: loaded template
         :rtype: Template
         """
-        bm = get_building_motif()
+        bm = require_store(store)
         db_template = bm.table_connection.get_db_template(id)
         body = bm.graph_connection.get_graph(db_template.body_id)
 
@@ -132,11 +136,11 @@ class Template:
         :rtype: Tuple
         """
         if self._bm is None:
-            return ()
+            return tuple(self._dependencies)
         assert self._id is not None
         return tuple(
             [
-                Dependency.load(dep.id)
+                Dependency.load(dep.id, store=self._bm)
                 for dep in self._bm.table_connection.get_db_template_dependencies(
                     self._id
                 )
@@ -240,6 +244,13 @@ class Template:
             return
 
         dependency: "Template" = bound["dependency"]  # type: ignore[assignment]
+        if self._bm is not dependency._bm:
+            raise ValueError("Template dependencies must use the same store")
+        if (
+            self._bm is None
+            and self.defining_library is not dependency.defining_library
+        ):
+            self.defining_library.link(dependency.defining_library)
         self.add_dependency_by_name(
             dependency.defining_library.name, dependency.name, dep_args
         )
@@ -263,8 +274,23 @@ class Template:
         :param args: maps the *dependency's* parameter names to this template's
         :type args: Dict[str, str]
         """
+        if "name" not in args:
+            raise ValueError(
+                f"Missing name binding for dependency {dependency_template} of {self.name}"
+            )
         if self._bm is None:
-            raise ValueError("Template dependencies require a stored library")
+            dep = Dependency(
+                None,
+                None,
+                dependency_library,
+                dependency_template,
+                dict(args),
+                self.defining_library,
+            )
+            if dep in self._dependencies:
+                raise ValueError("Duplicate template dependency")
+            self._dependencies.append(dep)
+            return
         self._bm.table_connection.add_template_dependency_preliminary(
             self.id, dependency_library, dependency_template, args
         )
@@ -279,6 +305,7 @@ class Template:
         loaded in to the DB, else this might falsely raise an error.
         """
         if self._bm is None:
+            self.resolve()
             return
         for dep in self._bm.table_connection.get_db_template_dependencies(self.id):
             self._bm.table_connection.check_template_dependency_relationship(dep)
@@ -289,8 +316,13 @@ class Template:
         :param dependency: dependency to remove
         :type dependency: Template
         """
+        if self._bm is not dependency._bm:
+            raise ValueError("Template dependencies must use the same store")
         if self._bm is None:
-            raise ValueError("Template dependencies require a stored library")
+            self._dependencies[:] = [
+                dep for dep in self._dependencies if dep.template is not dependency
+            ]
+            return
         self._bm.table_connection.delete_template_dependency(self.id, dependency.id)
 
     @property
@@ -315,6 +347,8 @@ class Template:
         renamed: bool = True,
         include_self: bool = True,
         error_on_missing_dependency: bool = True,
+        *,
+        _path: tuple = (),
     ) -> Set[str]:
         """The parameters of this template and its dependencies.
 
@@ -356,22 +390,25 @@ class Template:
         :return: the set of parameter names
         :rtype: Set[str]
         """
+        path = self._dependency_path(_path)
         params: Set[str] = set(self.parameters) if include_self else set()
 
         for dep in self.get_dependencies():
-            if dep.template is None:
+            child = dep.template
+            if child is None:
                 if error_on_missing_dependency:
                     raise TemplateNotFound(name=dep.dependency_template_name)
                 continue
             if transitive:
-                dep_params = dep.template.parameters_with_dependencies(
+                dep_params = child.parameters_with_dependencies(
                     transitive=True,
+                    _path=path,
                     renamed=renamed,
                     include_self=True,
                     error_on_missing_dependency=error_on_missing_dependency,
                 )
             else:
-                dep_params = set(dep.template.parameters)
+                dep_params = set(child.parameters)
 
             if not renamed:
                 params.update(dep_params)
@@ -519,7 +556,25 @@ class Template:
         )
         return self.parameters_with_dependencies()
 
-    def inline_dependencies(self) -> "Template":
+    def _dependency_path(self, path: tuple) -> tuple:
+        key = (id(self._bm), self._id if self._bm else id(self), self.name)
+        if key in path:
+            raise ValueError(
+                "Template dependency cycle: "
+                + " -> ".join(item[2] for item in (*path, key))
+            )
+        return (*path, key)
+
+    def resolve(self) -> "Template":
+        """Expand dependencies and detach the definition from the owning store."""
+        from buildingmotif.dataclasses.library import Library
+
+        lib = self.defining_library
+        detached = Library.in_memory(lib.name, lib.get_shape_collection().graph)
+        flat = self.inline_dependencies()
+        return detached.create_template(flat.name, flat.body, flat.optional_args)
+
+    def inline_dependencies(self, *, _path: tuple = ()) -> "Template":
         """Copies this template with all dependencies recursively inlined.
 
         Parameters of dependencies will be renamed to avoid confusion.
@@ -528,17 +583,16 @@ class Template:
         :rtype: Template
         """
         templ = self.in_memory_copy()
-        # if this template has no dependencies, then return unaltered
-        if not self.get_dependencies():
-            return templ
-
-        # start with this template's parameters; this recurses into each
-        # dependency to inline dependencies
+        path = self._dependency_path(_path)
         for dep in self.get_dependencies():
-            if dep.template is None:
+            child = dep.template
+            if child is None:
                 raise TemplateNotFound(name=dep.dependency_template_name)
-            # get the inlined version of the dependency
-            deptempl = dep.template.inline_dependencies()
+            if "name" not in dep.args:
+                raise ValueError(
+                    f"Missing name binding for dependency {child.name} of {self.name}"
+                )
+            deptempl = child.inline_dependencies(_path=path)
 
             # replace dependency parameters with the names they inherit
             # through the provided bindings
@@ -623,10 +677,7 @@ class Template:
 
         **Always returns a Template**, whether or not the bindings covered every
         parameter. Ask :py:attr:`is_complete` whether the result is ready to
-        become a graph, and call :py:meth:`to_graph` to make one. This is the
-        replacement for the deprecated :py:meth:`evaluate`, which returned
-        either a ``Template`` or an ``rdflib.Graph`` depending on the bindings
-        it happened to be given::
+        become a graph, and call :py:meth:`to_graph` to make one::
 
             graph = template.substitute({"name": BLDG["ahu1"]}).to_graph()
 
@@ -640,7 +691,6 @@ class Template:
         :return: a new template with the bindings applied
         :rtype: Template
         """
-        # TODO: handle datatype properties
         templ = self.in_memory_copy()
         # put all of the parameter names into the PARAM namespace so they can be
         # directly subsituted in the template body
@@ -721,104 +771,21 @@ class Template:
                 remove_triples_with_node(templ.body, PARAM[arg])
         return templ.body
 
-    def evaluate(
-        self,
-        bindings: Dict[str, Node],
-        namespaces: Optional[Dict[str, rdflib.Namespace]] = None,
-        require_optional_args: bool = False,
-        warn_unused: bool = True,
-    ) -> Union["Template", rdflib.Graph]:
-        """Evaluate the template with the provided bindings.
+    def instantiate_rows(
+        self, rows: Iterable[Tuple[object, Dict[str, Node]]]
+    ) -> Generator[Tuple[object, rdflib.Graph | IncompleteTemplateError], None, None]:
+        """Yield each input coordinate and its graph or missing-parameter error.
 
-        .. deprecated::
-            Returns a ``Template`` *or* an ``rdflib.Graph`` depending on whether
-            the bindings happened to cover every parameter, so every caller has
-            to branch on ``isinstance``. Use :py:meth:`substitute` (always a
-            ``Template``) followed by :py:meth:`to_graph` (always a ``Graph``)::
-
-                # instead of:
-                result = template.evaluate(bindings)
-                if isinstance(result, Graph):
-                    model.add_graph(result)
-
-                # write:
-                filled = template.substitute(bindings)
-                if filled.is_complete:
-                    model.add_graph(filled.to_graph())
-
-        If all parameters in the template have a provided binding, then a graph
-        will be returned. Otherwise, a new Template will be returned that
-        incorporates the provided bindings and preserves unbound parameters. If
-        `require_optional_args` is True, then the template evaluation will not
-        return a graph unless all optional arguments are bound. If
-        `require_optional_args` is False, then the template evaluation will
-        return a graph even if some optional arguments are unbound.
-
-        :param bindings: map of parameter {name: RDF term} to substitute
-        :type bindings: Dict[str, Node]
-        :param namespaces: namespace bindings to add to the graph,
-            defaults to None
-        :type namespaces: Optional[Dict[str, rdflib.Namespace]], optional
-        :param require_optional_args: whether to require all optional arguments
-            to be bound, defaults to False
-        :type require_optional_args: bool
-        :param warn_unused: if True, print a warning if there were any parameters left
-            unbound during evaluation. If 'require_optional_args' is True,
-            then this will consider optional parameters when producing the warning;
-            otherwise, optional paramters will be ignored; defaults to True
-        :type warn_unused: bool
-        :return: either a template or a graph, depending on whether all
-            parameters were provided
-        :rtype: Union[Template, rdflib.Graph]
+        Call on a resolved definition. The caller decides whether to stop on
+        failure and how many graphs to combine in a single patch.
         """
-        warnings.warn(
-            "Template.evaluate() returns a Template or a Graph depending on its "
-            "bindings; use Template.substitute() (always a Template) and "
-            "Template.to_graph() (always a Graph) instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._evaluate(
-            bindings,
-            namespaces=namespaces,
-            require_optional_args=require_optional_args,
-            warn_unused=warn_unused,
-        )
-
-    def _evaluate(
-        self,
-        bindings: Dict[str, Node],
-        namespaces: Optional[Dict[str, rdflib.Namespace]] = None,
-        require_optional_args: bool = False,
-        warn_unused: bool = True,
-    ) -> Union["Template", rdflib.Graph]:
-        """The un-deprecated body of :py:meth:`evaluate`, expressed in terms of
-        :py:meth:`substitute` / :py:meth:`to_graph` so the two paths cannot
-        drift. Exists so internal callers that genuinely want the old
-        either/or behavior do not have to emit a DeprecationWarning at
-        themselves.
-        """
-        templ = self.substitute(bindings, warn_unused=False)
-        complete = (
-            len(templ.parameters) == 0 if require_optional_args else templ.is_complete
-        )
-        if complete:
-            return templ.to_graph(
-                namespaces=namespaces, require_optional_args=require_optional_args
-            )
-        leftover_params = (
-            templ.parameters.difference(bindings.keys())
-            if not require_optional_args
-            else (templ.parameters.union(self.optional_args)).difference(
-                bindings.keys()
-            )
-        )
-        if len(leftover_params) > 0 and warn_unused:
-            warnings.warn(
-                f"Parameters \"{', '.join(leftover_params)}\" were not provided during evaluation",
-                UserWarning,
-            )
-        return templ
+        for coordinate, bindings in rows:
+            try:
+                graph = self.substitute(bindings).to_graph()
+            except IncompleteTemplateError as error:
+                yield coordinate, error
+            else:
+                yield coordinate, graph
 
     def fill(
         self, ns: rdflib.Namespace, include_optional: bool = False
@@ -856,7 +823,8 @@ class Template:
             return self._library
         assert self._bm is not None
         return Library.load(
-            self._bm.table_connection.get_library_defining_db_template(self.id).id
+            self._bm.table_connection.get_library_defining_db_template(self.id).id,
+            store=self._bm,
         )
 
     def library_dependencies(
@@ -872,7 +840,15 @@ class Template:
         from buildingmotif.dataclasses.library import Library
 
         if self._library is not None:
-            return [self._library]
+            members = {self._library.name: self._library}
+            for dependency in self.get_dependencies():
+                t = dependency.template
+                if t is None:
+                    if error_on_missing_dependency:
+                        raise TemplateNotFound(name=dependency.dependency_template_name)
+                    continue
+                members[t.defining_library.name] = t.defining_library
+            return list(members.values())
         libs = {self.defining_library.id}
         for dep in self.get_dependencies():
             if dep.template is None:
@@ -880,7 +856,8 @@ class Template:
                     raise TemplateNotFound(name=dep.dependency_template_name)
                 continue
             libs.add(dep.template.defining_library.id)
-        return [Library.load(id) for id in libs]
+        assert self._bm is not None
+        return [Library.load(id, store=self._bm) for id in libs]
 
     def find_subgraphs(
         self, model: Model, *ontologies: rdflib.Graph
@@ -993,16 +970,17 @@ class Template:
 class Dependency:
     """Dependency"""
 
-    _id: int
-    _bm: "BuildingMOTIF"
+    _id: Optional[int]
+    _bm: Optional["BuildingMOTIF"]
 
     _dependency_library_name: str
     _dependency_template_name: str
     _args: Dict[str, str]
+    _owner: Optional["Library"] = field(default=None, compare=False, repr=False)
 
     @classmethod
-    def load(cls, id: int) -> "Dependency":
-        bm = get_building_motif()
+    def load(cls, id: int, *, store: "BuildingMOTIF") -> "Dependency":
+        bm = require_store(store)
         dep = bm.table_connection.get_db_template_dependency(id)
         if dep is None:
             raise TemplateDependencyNotFound(id)
@@ -1029,6 +1007,16 @@ class Dependency:
 
     @property
     def template(self) -> Optional[Template]:
+        if self._bm is None:
+            assert self._owner is not None
+            owner = self._owner
+            lib = (
+                owner
+                if owner.name == self.dependency_library_name
+                else owner._references.get(self.dependency_library_name)
+            )
+            return lib._templates.get(self.dependency_template_name) if lib else None
+        assert self._id is not None
         db_dependency = self._bm.table_connection.get_db_template_dependency(self._id)
         if db_dependency is None:
             return None
@@ -1036,4 +1024,4 @@ class Dependency:
         if db_template is None:
             return None
 
-        return Template.load(db_template.id)
+        return Template.load(db_template.id, store=self._bm)

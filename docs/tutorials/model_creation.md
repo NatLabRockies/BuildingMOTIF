@@ -33,7 +33,7 @@ This tutorial has the following learning objectives:
 
 ## Creating a Model
 
-BuildingMOTIF needs a database to store models, libraries, templates, ontologies, and other data. This database can be *in-memory* (which will be deleted when the process ends) or *persistent*. For simplicity, we will start with an in-memory database where `bm` represents a BuildingMOTIF instance.
+Models and libraries can live entirely in memory. For this tutorial we use an explicit store for ontology imports and catalog lookups. This database can be *in-memory* (which will be deleted when the process ends) or *persistent*. For simplicity, we will start with an in-memory database where `bm` represents a BuildingMOTIF instance.
 
 ```{code-cell}
 from buildingmotif import BuildingMOTIF
@@ -56,7 +56,7 @@ from buildingmotif import BuildingMOTIF
 from buildingmotif.dataclasses import Model
 
 with BuildingMOTIF("sqlite:///my_building.db") as bm:
-    model = Model.create("urn:bldg/")
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(my_graph)
 # committed and closed here
 ```
@@ -78,7 +78,7 @@ from buildingmotif.dataclasses import Model
 BLDG = Namespace('urn:bldg/')
 
 # Create the model! This will raise an exception if the namespace is not syntactically valid.
-model = Model.create(BLDG, description="This is a test model for a simple building") 
+model = Model.create(BLDG, description="This is a test model for a simple building", store=bm)
 ```
 
 We can print out the contents of the model by accessing the `.graph` property of the model object. Printing this out reveals that BuildingMOTIF has added a couple annotations to the model for us, but there is otherwise no metadata about the building itself:
@@ -108,7 +108,7 @@ Currently, libraries in `../../buildingmotif/libraries/` are *included* and libr
 ```{code-cell}
 # load a library
 from buildingmotif.dataclasses import Library
-brick = Library.from_ontology("../../libraries/brick/Brick-subset.ttl")
+brick = Library.from_ontology("../../libraries/brick/Brick-subset.ttl", store=bm)
 
 # print the first 10 templates
 print("The Brick library contains the following templates:")

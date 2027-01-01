@@ -9,6 +9,14 @@ Use BuildingMOTIF to answer whether a physical-system metadata model contains en
 information for an application, explain what is missing, and add only facts supported by
 evidence.
 
+## Storage in v2
+
+Pass `store=bm` to all catalog lookups and stored constructors. Use
+`in_memory=True` for detached work alongside an open database. Resolve template
+dependencies with `template.resolve()` before closing the store. Evaluate alternatives
+with `model.analyze().evaluate(patch)`. Store a new detached model explicitly with
+`model.save(store=bm)` after saving its libraries. Check source evidence before saving.
+
 ## Start here
 
 Before inspecting the package environment:
@@ -118,9 +126,10 @@ deterministic environment recovery, persistence, OntoEnv, and library locations.
 ```python
 from buildingmotif import BuildingMOTIF
 
+from buildingmotif.dataclasses import Model
+
 with BuildingMOTIF("sqlite:///buildingmotif.db") as bm:
-    # create/load models and libraries; the context commits on success
-    ...
+    model = Model.create("urn:plant/", store=bm)
 ```
 
 The default `pyshifty` engine (0.7.0 on v2-develop) provides algebraic

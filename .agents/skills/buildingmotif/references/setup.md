@@ -80,7 +80,7 @@ engine. Pin `@<commit-sha>` instead of the branch name in CI or shared requireme
 ## Manage database lifecycle
 
 Missing SQL tables are created automatically. Use a context manager for persistent SQLite
-or PostgreSQL databases so SQL metadata commits on success and the singleton is reset:
+or PostgreSQL databases so SQL metadata commits on success and the handle closes:
 
 ```python
 from buildingmotif import BuildingMOTIF
@@ -148,7 +148,7 @@ class templates are decompiled:
 ```python
 from buildingmotif.dataclasses import Library
 
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
 ```
 
 Do not substitute `Brick-full.ttl`. A `TemplateNotFound` naming a Brick class while loading

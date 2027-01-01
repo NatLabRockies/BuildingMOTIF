@@ -59,7 +59,7 @@ from buildingmotif.namespaces import BRICK # import this to make writing URIs ea
 # in-memory instance
 bm = BuildingMOTIF("sqlite://")
 
-sc = ShapeCollection.create()
+sc = ShapeCollection.create(store=bm)
 sc.graph.parse(data="""
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix brick: <https://brickschema.org/schema/Brick#> .
@@ -147,7 +147,7 @@ app_query = sc.shape_to_query(app1_shape)
 
 # Create the 'building1' model and load the contents from a file
 BLDG = Namespace("urn:building1")
-model = Model.create(BLDG)
+model = Model.create(BLDG, store=bm)
 model.graph.parse("query_generation_example.ttl")
 
 res = model.graph.query(app_query)

@@ -14,7 +14,7 @@ def test_template_substitute(bm: BuildingMOTIF):
     """
     Test partial and complete binding via substitute()/to_graph().
     """
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     zone = lib.get_template_by_name("zone")
     assert zone.parameters == {"name", "cav"}
 
@@ -35,7 +35,7 @@ def test_template_fill(bm: BuildingMOTIF):
     """
     Test the Template.fill() method.
     """
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     zone = lib.get_template_by_name("zone")
     assert zone.parameters == {"name", "cav"}
 
@@ -51,7 +51,7 @@ def test_template_copy(bm: BuildingMOTIF):
     """
     Test the Template.copy() method.
     """
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     zone = lib.get_template_by_name("zone")
     assert zone.parameters == {"name", "cav"}
 
@@ -67,7 +67,7 @@ def test_template_to_inline(bm: BuildingMOTIF):
     """
     Test the Template.to_inline() method.
     """
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     zone = lib.get_template_by_name("zone")
     assert zone.parameters == {"name", "cav"}
 
@@ -89,7 +89,7 @@ def test_template_inline_dependencies(bm: BuildingMOTIF):
     """
     Test the Template.inline_dependencies() method.
     """
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     templ = lib.get_template_by_name("single-zone-vav-ahu")
     assert len(templ.get_dependencies()) == 2
     inlined = templ.inline_dependencies()
@@ -119,7 +119,7 @@ def test_template_inline_dependencies(bm: BuildingMOTIF):
 
     # test optional 'name' param on dependency; this should
     # preserve optionality of all params in the dependency
-    lib = Library.from_directory("tests/unit/fixtures/inline-dep-test")
+    lib = Library.from_directory("tests/unit/fixtures/inline-dep-test", store=bm)
     templ = lib.get_template_by_name("A")
     assert templ.parameters == {"name", "b", "c", "d"}
     assert set(templ.optional_args) == {"d"}
@@ -179,7 +179,7 @@ def test_template_inline_dependencies(bm: BuildingMOTIF):
 
 def test_template_inline_dependencies_with_optional(bm: BuildingMOTIF):
     # fixes https://github.com/NREL/BuildingMOTIF/issues/237
-    lib = Library.from_directory("tests/unit/fixtures/optional-inline")
+    lib = Library.from_directory("tests/unit/fixtures/optional-inline", store=bm)
     templ = lib.get_template_by_name("hot-water-coil")
     templ = templ.inline_dependencies()
     bindings, _ = templ.fill(BLDG, include_optional=False)
@@ -197,7 +197,7 @@ def test_template_optional_parameters(bm: BuildingMOTIF):
     """
     Test that binding works with optional parameters.
     """
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     templ = lib.get_template_by_name("opt-vav")
     assert templ.parameters == {"name", "occ", "zone"}
     assert templ.optional_args == ["occ", "zone"]
@@ -230,11 +230,11 @@ def test_template_optional_parameters(bm: BuildingMOTIF):
 
 def test_template_matching(bm: BuildingMOTIF):
     EX = Namespace("urn:ex/")
-    brick = Library.from_ontology("tests/unit/fixtures/matching/brick.ttl")
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    brick = Library.from_ontology("tests/unit/fixtures/matching/brick.ttl", store=bm)
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     damper = lib.get_template_by_name("outside-air-damper")
 
-    bldg = Model.create("https://example.com")
+    bldg = Model.create("https://example.com", store=bm)
     bldg.add_graph(Graph().parse("tests/unit/fixtures/matching/model.ttl"))
 
     matcher = TemplateMatcher(bldg.graph, damper, brick.get_shape_collection().graph)
@@ -252,8 +252,10 @@ def test_template_matching(bm: BuildingMOTIF):
 
 def test_template_matcher_with_graph_target(bm: BuildingMOTIF):
     BLDG = Namespace("urn:template-match-test/")
-    brick = Library.from_ontology("tests/unit/fixtures/Brick1.3rc1-equip-only.ttl")
-    templ_lib = Library.from_directory("tests/unit/fixtures/templates")
+    brick = Library.from_ontology(
+        "tests/unit/fixtures/Brick1.3rc1-equip-only.ttl", store=bm
+    )
+    templ_lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     sf_templ = templ_lib.get_template_by_name("supply-fan")
 
     data = """
@@ -261,7 +263,7 @@ def test_template_matcher_with_graph_target(bm: BuildingMOTIF):
 @prefix : <urn:template-match-test/> .
 :sf1 a brick:Fan .
     """
-    model = Model.create(BLDG + "1")
+    model = Model.create(BLDG + "1", store=bm)
     model.add_graph(Graph().parse(data=data))
     matcher = TemplateMatcher(model.graph, sf_templ, brick.get_shape_collection().graph)
     mapping, graph = next(matcher.building_mapping_subgraphs_iter())
@@ -277,7 +279,7 @@ def test_template_matcher_with_graph_target(bm: BuildingMOTIF):
 :sf1 a brick:Fan .
 :sf2 a brick:Fan .
     """
-    model = Model.create(BLDG + "2")
+    model = Model.create(BLDG + "2", store=bm)
     model.add_graph(Graph().parse(data=data))
     matcher = TemplateMatcher(
         model.graph, sf_templ, brick.get_shape_collection().graph, BLDG["sf2"]

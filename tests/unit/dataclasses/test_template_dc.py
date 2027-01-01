@@ -31,7 +31,7 @@ P:name a brick:Temperature_Sensor ;
 
 
 def test_create(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     t = lib.create_template("my_template")
 
     assert isinstance(t, Template)
@@ -48,18 +48,18 @@ def test_create(clean_building_motif):
 
 
 def test_load(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     t = lib.create_template("my_template")
     t.body.add((URIRef("http://example.org/alex"), RDF.type, FOAF.Person))
 
-    result = Template.load(t.id)
+    result = Template.load(t.id, store=clean_building_motif)
     assert result.id == t.id
     assert result.name == t.name
     assert isomorphic(result.body, t.body)
 
 
 def test_set_name(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     t = lib.create_template("my_template")
 
     t.name = "new name"
@@ -67,7 +67,7 @@ def test_set_name(clean_building_motif):
 
 
 def test_update_id(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     t = lib.create_template("my_template")
 
     with pytest.raises(AttributeError):
@@ -75,7 +75,7 @@ def test_update_id(clean_building_motif):
 
 
 def test_save_body(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     t = lib.create_template("my_template")
 
     assert isinstance(t, Template)
@@ -86,14 +86,14 @@ def test_save_body(clean_building_motif):
     triple = (URIRef("http://example.org/alex"), RDF.type, FOAF.Person)
     t.body.add(triple)
 
-    also_t = Template.load(t.id)
+    also_t = Template.load(t.id, store=clean_building_motif)
     assert also_t.id == t.id
     assert also_t.name == t.name
     assert isomorphic(also_t.body, t.body)
 
 
 def test_add_dependency(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -106,7 +106,7 @@ def test_add_dependency(clean_building_motif):
 
 
 def test_add_multiple_dependencies(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -124,7 +124,7 @@ def test_add_multiple_dependencies(clean_building_motif):
 
 
 def test_add_dependency_bad_args(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -134,7 +134,7 @@ def test_add_dependency_bad_args(clean_building_motif):
 
 
 def test_add_dependency_already_exist(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -147,7 +147,7 @@ def test_add_dependency_already_exist(clean_building_motif):
 
 
 def test_get_dependencies(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -158,7 +158,7 @@ def test_get_dependencies(clean_building_motif):
 
 
 def test_remove_dependency(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -172,7 +172,7 @@ def test_remove_dependency(clean_building_motif):
 
 
 def test_remove_depedancy_does_not_exist(clean_building_motif):
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     dependant = lib.create_template("dependant", dependant_template_body)
     dependee = lib.create_template("dependee", dependency_template_body)
 
@@ -183,8 +183,10 @@ def test_remove_depedancy_does_not_exist(clean_building_motif):
 
 
 def test_get_library_dependencies(clean_building_motif):
-    Library.from_ontology("tests/unit/fixtures/Brick.ttl")
-    lib = Library.from_directory("tests/unit/fixtures/sample-lib-1")
+    Library.from_ontology("tests/unit/fixtures/Brick.ttl", store=clean_building_motif)
+    lib = Library.from_directory(
+        "tests/unit/fixtures/sample-lib-1", store=clean_building_motif
+    )
     sf_templ = lib.get_template_by_name("fan")
     libs = sf_templ.library_dependencies()
     assert len(libs) == 2
@@ -196,8 +198,10 @@ def test_get_library_dependencies(clean_building_motif):
 
 
 def test_get_library_dependencies_from_ttl(clean_building_motif):
-    Library.from_ontology("tests/unit/fixtures/Brick.ttl")
-    lib = Library.from_directory("tests/unit/fixtures/shape-deps")
+    Library.from_ontology("tests/unit/fixtures/Brick.ttl", store=clean_building_motif)
+    lib = Library.from_directory(
+        "tests/unit/fixtures/shape-deps", store=clean_building_motif
+    )
     for templ in lib.get_templates():
         print(templ.name)
     templ = lib.get_template_by_name("urn:shape/vav_shape")
@@ -224,7 +228,7 @@ def test_template_compilation(clean_building_motif):
     assert isinstance(spec, dict)
     assert isinstance(spec["body"], rdflib.Graph)
     spec["name"] = "test"
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=clean_building_motif)
     # no dependencies to resolve, so we can just throw this away
     _ = spec.pop("dependencies")
     spec["optional_args"] = spec.pop("optional", [])

@@ -52,7 +52,7 @@ def get_template(templates_id: int) -> flask.Response:
 def evaluate_ingress(template_id: int) -> flask.Response:
     # get template
     try:
-        template = Template.load(template_id)
+        template = Template.load(template_id, store=current_app.building_motif)
     except TemplateNotFound:
         return {"message": f"ID: {template_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -63,7 +63,7 @@ def evaluate_ingress(template_id: int) -> flask.Response:
             "message": "must contain query param 'model_id'"
         }, status.HTTP_400_BAD_REQUEST
     try:
-        model = Model.load(model_id)
+        model = Model.load(model_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {model_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -102,7 +102,7 @@ def evaluate_bindings(template_id: int) -> flask.Response:
     :rtype: flask.Response
     """
     try:
-        template = Template.load(template_id)
+        template = Template.load(template_id, store=current_app.building_motif)
     except TemplateNotFound:
         return {"message": f"ID: {template_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -115,7 +115,7 @@ def evaluate_bindings(template_id: int) -> flask.Response:
     if model_id is None:
         return {"message": "body must contain 'model_id'"}, status.HTTP_400_BAD_REQUEST
     try:
-        model = Model.load(model_id)
+        model = Model.load(model_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {model_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -143,7 +143,9 @@ def get_template_body(template_id: int) -> flask.Response:
     :rtype: flask.Response
     """
     try:
-        template: Template = Template.load(template_id)
+        template: Template = Template.load(
+            template_id, store=current_app.building_motif
+        )
     except TemplateNotFound:
         return {"message": f"ID: {template_id}"}, status.HTTP_404_NOT_FOUND
 

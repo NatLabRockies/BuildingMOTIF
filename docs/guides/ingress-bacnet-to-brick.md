@@ -175,10 +175,10 @@ bm = BuildingMOTIF("sqlite://", log_level=logging.ERROR)
 BLDG = Namespace('urn:bldg/')
 
 # create the building model
-model = Model.create(BLDG, description="This is a test model for a simple building")
+model = Model.create(BLDG, description="This is a test model for a simple building", store=bm)
 
 # load some libraries we will use later
-brick = Library.from_ontology("https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl")
+brick = Library.from_ontology("https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl", store=bm)
 ```
 
 ## Pulling in BACnet Metadata

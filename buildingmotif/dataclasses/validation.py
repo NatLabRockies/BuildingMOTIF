@@ -12,12 +12,12 @@ from rdflib import Graph, URIRef
 from rdflib.collection import Collection
 from rdflib.term import BNode, Node
 
-from buildingmotif import get_building_motif
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
 from buildingmotif.namespaces import CONSTRAINT, PARAM, RDF, SH, A, bind_prefixes
 from buildingmotif.utils import (
     _gensym,
     _guarantee_unique_template_name,
+    _strip_param,
     get_template_parts_from_shape,
     replace_nodes,
 )
@@ -379,9 +379,6 @@ class PathShapeCount(GraphDiff):
         """Produces a list of templates to resolve this GraphDiff."""
         assert self.focus is not None
         generated = []
-        if self.extra_deps:
-            for dep in self.extra_deps:
-                dep["args"] = {k: str(v)[len(PARAM) :] for k, v in dep["args"].items()}
         # extract everything after the last "delimiter" character from self.shapename
         name = re.split(r"[#\/]", self.shapename)[-1]
         focus = re.split(r"[#\/]", self.focus)[-1]
@@ -398,13 +395,12 @@ class PathShapeCount(GraphDiff):
             )
             templ = lib.create_template(template_name, body)
             if self.extra_deps:
-                from buildingmotif.dataclasses.template import Template
-
-                bm = get_building_motif()
                 for dep in self.extra_deps:
-                    dbt = bm.table_connection.get_db_template_by_name(dep["template"])
-                    t = Template.load(dbt.id)
-                    templ.add_dependency(t, dep["args"])
+                    templ.add_dependency_by_name(
+                        lib.name,
+                        dep["template"],
+                        {k: _strip_param(v) for k, v in dep["args"].items()},
+                    )
             generated.append(templ)
         return generated
 
@@ -577,7 +573,7 @@ class ValidationContext:
         :return: reconciling templates
         :rtype: List[Template]
         """
-        return diffset_to_templates(self.diffset)
+        return diffset_to_templates(self.diffset, model=self.model)
 
     def get_broken_entities(self) -> Set[Union[URIRef, str]]:
         """Get the set of entities that are broken in the model.
@@ -764,7 +760,9 @@ class ValidationContext:
 
 
 def diffset_to_templates(
-    grouped_diffset: Dict[Optional[URIRef], Set[GraphDiff]]
+    grouped_diffset: Dict[Optional[URIRef], Set[GraphDiff]],
+    *,
+    model: Optional["Model"] = None,
 ) -> List["Template"]:
     """Combine GraphDiff by focus node to generate a list of templates that
     reconcile what is "wrong" with the Graph with respect to the GraphDiffs.
@@ -777,10 +775,38 @@ def diffset_to_templates(
     """
     from buildingmotif.dataclasses import Library, Template
 
-    lib = Library.create(f"resolve_{token_hex(4)}")
+    lib = Library.in_memory(f"resolve_{token_hex(4)}")
+
+    # Nested node requirements refer to templates by name. Copy only
+    # those definitions into the scratch library before composing repairs.
+    if model is not None:
+        names = {
+            dep["template"]
+            for group in grouped_diffset.values()
+            for diff in group
+            if isinstance(diff, PathShapeCount)
+            for dep in diff.extra_deps or ()
+        }
+        for name in names:
+            if model._bm is not None:
+                record = model._bm.table_connection.get_db_template_by_name(name)
+                source = Template.load(record.id, store=model._bm)
+            else:
+                matches = [
+                    member._templates[name]
+                    for member in model.manifest.libraries
+                    if name in member._templates
+                ]
+                if len(matches) != 1:
+                    raise ValueError(
+                        f"Expected one definition of repair template {name}"
+                    )
+                source = matches[0]
+            flat = source.inline_dependencies()
+            lib.create_template(name, flat.body, flat.optional_args)
 
     templates = []
-    # now merge all tempaltes together for each focus node
+    # now merge all templates together for each focus node
     for focus, diffset in grouped_diffset.items():
         if focus is None:
             for diff in diffset:

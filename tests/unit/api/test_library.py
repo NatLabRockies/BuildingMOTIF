@@ -3,8 +3,8 @@ from buildingmotif.dataclasses import Library
 
 def test_get_all_libraries(client, building_motif):
     # Setup
-    Library.create("my_library")
-    Library.create("your_library")
+    Library.create("my_library", store=building_motif)
+    Library.create("your_library", store=building_motif)
 
     # Act
     results = client.get("/libraries")
@@ -25,7 +25,7 @@ def test_get_all_libraries(client, building_motif):
 
 
 def test_get_all_shapes(client, building_motif):
-    my_library = Library.create("my_library")
+    my_library = Library.create("my_library", store=building_motif)
     shape_collection = my_library.get_shape_collection()
     shape_collection.graph.parse(
         data="""
@@ -75,7 +75,7 @@ def test_get_all_shapes(client, building_motif):
 
 def test_get_library(client, building_motif):
     # Setup
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=building_motif)
     lib.create_template("my_template")
 
     # Act

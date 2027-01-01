@@ -86,11 +86,11 @@ ex:SimpleShape a sh:NodeShape, owl:Class ;
 """
 
 # create a ShapeCollection to hold the shapes
-my_shapes = ShapeCollection.create()
+my_shapes = ShapeCollection.create(store=bm)
 my_shapes.graph.parse(data=my_shapes_source, format="ttl")
 
 # create a Library to hold the generated templates
-lib = Library.create("my-library")
+lib = Library.create("my-library", store=bm)
 my_shapes.infer_templates(lib)
 
 print(lib.get_templates())
@@ -200,8 +200,8 @@ from buildingmotif.dataclasses import Library
 bm = BuildingMOTIF("sqlite://")
 
 # load library
-brick = Library.from_ontology("https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl")
-lib = Library.from_ontology("myshapes.ttl")
+brick = Library.from_ontology("https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl", store=bm)
+lib = Library.from_ontology("myshapes.ttl", store=bm)
 ```
 
 Once the library has been loaded, all of the shapes have been turned into templates.

@@ -75,8 +75,8 @@ def test_reject_context_changes_and_isolate_siblings():
 
 
 def test_stored_fork_is_read_only_on_store(bm):
-    model = Model.create(EX.base)
-    lib = shapes_as_library(device_shapes())
+    model = Model.create(EX.base, store=bm)
+    lib = shapes_as_library(device_shapes(), store=bm)
     device = lib.create_template(
         "device", Graph().add((PARAM.name, RDF.type, EX.Device))
     )
@@ -114,14 +114,14 @@ def test_stored_fork_is_read_only_on_store(bm):
 
 
 def test_no_implicit_loading_on_snapshot(bm):
-    model = Model.create(EX.base)
+    model = Model.create(EX.base, store=bm)
     model.manifest.add("urn:missing", resolve=False)
     with pytest.raises(ManifestLibraryNotFound):
         model.fork()
 
 
 def test_stored_blank_nodes_keep_their_identity(bm):
-    model = Model.create(EX.base)
+    model = Model.create(EX.base, store=bm)
     model.add_triples((BNode(), RDF.type, EX.Device))
     (node,) = model.graph.subjects(RDF.type, EX.Device)
     fork = model.fork()

@@ -1,4 +1,4 @@
-"""RepairProposal.apply()/advance() should not make the caller fetch the
+"""RepairProposal.apply() should not make the caller fetch the
 session and hand it back to the object that came out of it."""
 
 import pytest
@@ -22,13 +22,13 @@ def _failing_context(bm: BuildingMOTIF) -> AlgebraicValidationContext:
         """,
         format="turtle",
     )
-    model = Model.create("urn:bldg/")
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(
         Graph().parse(
             data="@prefix ex: <http://ex/> .\n<urn:bldg/x> a ex:Foo .", format="turtle"
         )
     )
-    model.manifest.add(shapes_as_library(shapes))
+    model.manifest.add(shapes_as_library(shapes, store=bm))
     ctx = model.validate()
     assert isinstance(ctx, AlgebraicValidationContext)
     return ctx
@@ -49,9 +49,10 @@ def test_apply_defaults_to_the_originating_session(bm: BuildingMOTIF):
     assert len(graph) > 0
 
 
-def test_advance_defaults_to_the_originating_session(bm: BuildingMOTIF):
+def test_patch_can_be_analyzed_without_a_session(bm: BuildingMOTIF):
     ctx = _failing_context(bm)
-    assert _a_sound_proposal(ctx).advance() is not None
+    assert ctx.model is not None
+    assert _a_sound_proposal(ctx).patch.apply(ctx.model).analyze().report.conforms
 
 
 def test_an_explicit_session_still_wins(bm: BuildingMOTIF):

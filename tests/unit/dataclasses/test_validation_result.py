@@ -27,21 +27,21 @@ def _shapes() -> Graph:
     )
 
 
-def _failing_model() -> Model:
-    model = Model.create("urn:bldg/")
+def _failing_model(bm) -> Model:
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(
         Graph().parse(
             data="@prefix ex: <http://ex/> .\n<urn:bldg/x> a ex:Foo .", format="turtle"
         )
     )
-    model.manifest.add(shapes_as_library(_shapes()))
+    model.manifest.add(shapes_as_library(_shapes(), store=bm))
     return model
 
 
 @pytest.fixture(params=["pyshifty", "pyshacl"])
 def ctx(request, bm: BuildingMOTIF):
     """A failing validation result from each engine that produces one."""
-    return _failing_model().validate(shacl_engine=request.param)
+    return _failing_model(bm).validate(shacl_engine=request.param)
 
 
 def test_both_engines_return_a_validation_result(ctx):
@@ -51,7 +51,7 @@ def test_both_engines_return_a_validation_result(ctx):
 def test_engines_return_their_own_context_class(bm: BuildingMOTIF):
     """The protocol is structural -- the concrete classes are unchanged, so
     narrowing to them for engine-specific behavior still works."""
-    model = _failing_model()
+    model = _failing_model(bm)
     assert isinstance(
         model.validate(shacl_engine="pyshifty"), AlgebraicValidationContext
     )
@@ -66,14 +66,14 @@ def test_valid_and_conforms_agree(ctx):
 
 
 def test_valid_model_conforms(bm: BuildingMOTIF):
-    model = Model.create("urn:bldg/")
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(
         Graph().parse(
             data="@prefix ex: <http://ex/> .\n<urn:bldg/x> a ex:Foo ; ex:p 1 .",
             format="turtle",
         )
     )
-    model.manifest.add(shapes_as_library(_shapes()))
+    model.manifest.add(shapes_as_library(_shapes(), store=bm))
     for engine in ("pyshifty", "pyshacl"):
         result = model.validate(shacl_engine=engine)
         assert result.conforms, f"{engine} should conform"

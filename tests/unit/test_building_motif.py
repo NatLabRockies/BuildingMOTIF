@@ -13,9 +13,8 @@ BLDG = Namespace("urn:bldg/")
 
 @pytest.fixture
 def db_uri(tmp_path):
-    """A file-backed SQLite URI, with the singleton reset afterwards."""
+    """A separate file-backed SQLite URI for each test."""
     yield f"sqlite:///{tmp_path}/bm.db"
-    BuildingMOTIF.clean()
 
 
 def _some_graph() -> Graph:
@@ -35,7 +34,7 @@ def test_file_backed_db_creates_tables_without_setup_tables(db_uri):
     """
     bm = BuildingMOTIF(db_uri)
     try:
-        model = Model.create("urn:bldg/")
+        model = Model.create("urn:bldg/", store=bm)
         assert model.id is not None
     finally:
         bm.close()
@@ -46,10 +45,10 @@ def test_setup_tables_is_idempotent(db_uri):
     existing code and the CLI both do this."""
     bm = BuildingMOTIF(db_uri)
     try:
-        Model.create("urn:bldg/")
+        Model.create("urn:bldg/", store=bm)
         bm.setup_tables()
         bm.setup_tables()
-        assert Model.load(name="urn:bldg/").id is not None
+        assert Model.load(name="urn:bldg/", store=bm).id is not None
     finally:
         bm.close()
 
@@ -59,19 +58,19 @@ def test_create_tables_false_leaves_schema_alone(db_uri):
     bm = BuildingMOTIF(db_uri, create_tables=False)
     try:
         with pytest.raises(Exception):
-            Model.create("urn:bldg/")
+            Model.create("urn:bldg/", store=bm)
     finally:
         bm.close()
 
 
 def test_context_manager_commits_and_persists(db_uri):
     """Leaving the block cleanly commits, so a later instance sees the work."""
-    with BuildingMOTIF(db_uri):
-        model = Model.create("urn:bldg/")
+    with BuildingMOTIF(db_uri) as bm:
+        model = Model.create("urn:bldg/", store=bm)
         model.add_graph(_some_graph())
 
-    with BuildingMOTIF(db_uri):
-        reloaded = Model.load(name="urn:bldg/")
+    with BuildingMOTIF(db_uri) as bm:
+        reloaded = Model.load(name="urn:bldg/", store=bm)
         assert len(reloaded.graph) > 0
         assert (BLDG["vav1"], None, None) in reloaded.graph
 
@@ -79,15 +78,14 @@ def test_context_manager_commits_and_persists(db_uri):
 def test_context_manager_returns_the_instance(db_uri):
     with BuildingMOTIF(db_uri) as bm:
         assert isinstance(bm, BuildingMOTIF)
-        assert bm is BuildingMOTIF.instance  # type: ignore[attr-defined]
+        assert not bm.closed
 
 
-def test_context_manager_resets_singleton_on_exit(db_uri):
-    """After the block the singleton is cleared, so the next constructor call
-    builds a fresh instance rather than handing back the closed one."""
+def test_context_manager_closes_store_on_exit(db_uri):
+    """Each block owns a separate handle and releases it on exit."""
     with BuildingMOTIF(db_uri) as bm:
         first = bm
-    assert not hasattr(BuildingMOTIF, "instance")
+    assert first.closed
 
     with BuildingMOTIF(db_uri) as second:
         assert second is not first
@@ -131,15 +129,15 @@ def test_context_manager_rolls_back_on_exception(db_uri):
     """An exception inside the block rolls the SQL session back, so the model
     row never lands, and the exception still propagates."""
     with pytest.raises(RuntimeError, match="boom"):
-        with BuildingMOTIF(db_uri):
-            Model.create("urn:bldg/")
+        with BuildingMOTIF(db_uri) as bm:
+            Model.create("urn:bldg/", store=bm)
             raise RuntimeError("boom")
 
-    with BuildingMOTIF(db_uri):
+    with BuildingMOTIF(db_uri) as bm:
         from buildingmotif.database.errors import ModelNotFound
 
         with pytest.raises(ModelNotFound):
-            Model.load(name="urn:bldg/")
+            Model.load(name="urn:bldg/", store=bm)
 
 
 # -- logging: a library should not reconfigure its host --------------------
@@ -156,7 +154,6 @@ def test_repeated_construction_does_not_stack_log_handlers(db_uri):
     for _ in range(5):
         bm = BuildingMOTIF(db_uri)
         bm.close()
-        BuildingMOTIF.clean()
     assert len(root.handlers) <= before + 1
 
 

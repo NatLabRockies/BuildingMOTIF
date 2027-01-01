@@ -154,11 +154,12 @@ def main() -> int:
     with BuildingMOTIF(
         args.database,
         ontology_fetch_imports=args.fetch_imports,
-    ):
+    ) as bm:
         library = Library.from_ontology(
             args.source,
             run_shacl_inference=False,
             fetch_imports=args.fetch_imports,
+            store=bm,
         )
         graph = library.get_shape_collection().graph
         print(f"loaded triples: {len(graph)}")

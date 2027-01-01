@@ -5,7 +5,9 @@ import rdflib
 from buildingmotif.dataclasses import Library
 
 
-def shapes_as_library(shapes: rdflib.Graph, name: str = "urn:test/shapes") -> Library:
+def shapes_as_library(
+    shapes: rdflib.Graph, name: str = "urn:test/shapes", *, store
+) -> Library:
     """Wrap a graph of ad-hoc shapes in a Library, so a manifest can name it.
 
     A manifest imports libraries rather than absorbing loose shapes, so a test
@@ -17,5 +19,5 @@ def shapes_as_library(shapes: rdflib.Graph, name: str = "urn:test/shapes") -> Li
     graph += shapes
     graph.add((rdflib.URIRef(name), rdflib.RDF.type, rdflib.OWL.Ontology))
     return Library.from_ontology(
-        graph, infer_templates=False, run_shacl_inference=False
+        graph, infer_templates=False, run_shacl_inference=False, store=store
     )

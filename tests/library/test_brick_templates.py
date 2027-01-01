@@ -43,11 +43,10 @@ def _setup_building_motif_brick() -> Tuple[BuildingMOTIF, Library]:
     This instance is provided to the test_brick_template function and wipes all state beyond
     this initial setup to provide each test with a clean environment.
     """
-    BuildingMOTIF.clean()  # clean the singleton, but keep the instance
     bm = BuildingMOTIF("sqlite://", shacl_engine="pyshifty")
     bm.setup_tables()
     brick = Library.from_ontology(
-        "libraries/brick/Brick.ttl", run_shacl_inference=False
+        "libraries/brick/Brick.ttl", run_shacl_inference=False, store=bm
     )
     dependency_graphs = [
         "libraries/brick/imports/ref-schema.ttl",
@@ -64,33 +63,32 @@ def _setup_building_motif_brick() -> Tuple[BuildingMOTIF, Library]:
         "libraries/brick/imports/brickpatches.ttl",
     ]
     for dep in dependency_graphs:
-        Library.from_ontology(dep, infer_templates=False, run_shacl_inference=False)
+        Library.from_ontology(
+            dep, infer_templates=False, run_shacl_inference=False, store=bm
+        )
     bm.session.commit()
-    BuildingMOTIF.clean()  # clean the singleton, but keep the instance
     return bm, brick
 
 
 @pytest.fixture(scope="session")
-def brick_setup() -> Tuple[BuildingMOTIF, Library, Dict[Tuple[str, str], Any]]:
+def brick_setup():
     """Session-scoped fixture: loads Brick + test libraries once, builds template lookup."""
     bm, brick = _setup_building_motif_brick()
-    BuildingMOTIF.instance = bm
     template_map: Dict[Tuple[str, str], Any] = {}
     for lib_name in libraries:
-        lib = Library.from_directory(lib_name, run_shacl_inference=False)
+        lib = Library.from_directory(lib_name, run_shacl_inference=False, store=bm)
         for t in lib.get_templates():
             template_map[(lib_name, t.name)] = t
-    BuildingMOTIF.clean()
-    return bm, brick, template_map
+    yield bm, brick, template_map
+    bm.close()
 
 
 def test_brick_template(brick_setup, library_name, template_name):
     bm, brick, template_map = brick_setup
-    BuildingMOTIF.instance = bm
     template = template_map[(library_name, template_name)]
     try:
         MODEL = Namespace("urn:ex/")
-        m = Model.create(MODEL)
+        m = Model.create(MODEL, store=bm)
         _, g = template.inline_dependencies().fill(MODEL, include_optional=False)
         assert isinstance(g, Graph), "was not a graph"
         bind_prefixes(g)

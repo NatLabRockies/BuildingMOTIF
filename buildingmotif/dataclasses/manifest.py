@@ -23,6 +23,7 @@ from urllib.parse import quote, unquote
 import rfc3987
 from rdflib import OWL, RDF, Graph, URIRef
 
+from buildingmotif.building_motif.building_motif import require_store
 from buildingmotif.database.errors import LibraryNotFound
 from buildingmotif.dataclasses.library import Library
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
@@ -172,7 +173,10 @@ class Manifest:
         """The manifest of ``model``. Prefer :py:attr:`Model.manifest`."""
         if model._manifest_id is None:
             return model._local_manifest
-        return cls(model, ShapeCollection.load(model._manifest_id))
+        return cls(
+            model,
+            ShapeCollection.load(model._manifest_id, store=require_store(model._bm)),
+        )
 
     @property
     def model(self) -> "Model":
@@ -376,7 +380,7 @@ class Manifest:
         libraries = []
         for name in self.library_names:
             try:
-                libraries.append(Library.by_name(name))
+                libraries.append(Library.by_name(name, store=self._model._bm))
             except LibraryNotFound as exc:
                 raise ManifestLibraryNotFound(
                     name, "Load it before taking a snapshot."
@@ -558,7 +562,7 @@ class Manifest:
                 )
             return self._local[name]
         try:
-            return Library.by_name(name)
+            return Library.by_name(name, store=self._model._bm)
         except LibraryNotFound:
             pass
 
@@ -567,11 +571,13 @@ class Manifest:
         if env.knows(name):
             # Already in the ontology cache: no network, and OntoEnv has the
             # parsed graph, so hand that to Library rather than re-fetching.
-            return Library.from_ontology(env.graph_copy(name), overwrite=False)
+            return Library.from_ontology(
+                env.graph_copy(name), overwrite=False, store=bm
+            )
 
         if name.startswith(("http://", "https://")) and bm.ontology_fetch_imports:
             try:
-                return Library.from_ontology(name, overwrite=False)
+                return Library.from_ontology(name, overwrite=False, store=bm)
             except Exception as exc:
                 raise ManifestLibraryNotFound(name, str(exc)) from exc
 

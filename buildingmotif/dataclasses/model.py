@@ -7,7 +7,7 @@ import rdflib
 import rdflib.query
 import rfc3987
 
-from buildingmotif import get_building_motif
+from buildingmotif.building_motif.building_motif import creation_store, require_store
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
 from buildingmotif.dataclasses.validation_result import ValidationResult
 from buildingmotif.shacl import DEFAULT_SHACL_ENGINE, get_shacl_backend
@@ -52,7 +52,8 @@ class Model:
         description: str = "",
         *,
         name: Optional[str] = None,
-        in_memory: bool = False,
+        in_memory: Optional[bool] = None,
+        store: Optional["BuildingMOTIF"] = None,
     ) -> "Model":
         """Create a new model.
 
@@ -61,6 +62,9 @@ class Model:
             so it must be a syntactically valid URI -- typically an
             ``rdflib.Namespace`` such as ``Namespace("urn:bldg/")``.
         :type uri: str
+        :param store: write into this explicit store. Without a store this
+            creates a detached model. If another handle is open, choose
+            store or in_memory explicitly to avoid a lost legacy write.
         :param in_memory: create independent graphs without accessing a store
         :param description: new model description
         :type description: str
@@ -95,12 +99,22 @@ class Model:
         g.add((rdflib.URIRef(uri), rdflib.RDF.type, rdflib.OWL.Ontology))
         if description:
             g.add(
-                (rdflib.URIRef(uri), rdflib.RDFS.comment, rdflib.Literal(description))
+                (
+                    rdflib.URIRef(uri),
+                    rdflib.RDFS.comment,
+                    rdflib.Literal(description, datatype=rdflib.XSD.string),
+                )
             )
-        return cls.from_graph(g, in_memory=in_memory)
+        return cls.from_graph(g, in_memory=in_memory, store=store)
 
     @classmethod
-    def from_graph(cls, graph: rdflib.Graph, *, in_memory: bool = False) -> "Model":
+    def from_graph(
+        cls,
+        graph: rdflib.Graph,
+        *,
+        in_memory: Optional[bool] = None,
+        store: Optional["BuildingMOTIF"] = None,
+    ) -> "Model":
         """Create a new model from a graph. The name of the model is taken from the
         ontology declaration in the graph (subject of rdf:type owl:Ontology triple).
         The description of the model can be set through an RDFS comment on the ontology
@@ -120,10 +134,10 @@ class Model:
         description = graph.value(name, rdflib.RDFS.comment)
         description = str(description) if description is not None else ""
 
-        if in_memory:
+        bm = creation_store(store, in_memory)
+        if bm is None:
             return cls(None, str(name), description, copy_graph(graph), None, None)
 
-        bm = get_building_motif()
         db_model = bm.table_connection.create_db_model(name, description)
 
         graph = bm.graph_connection.create_graph(db_model.graph_id, graph)
@@ -139,7 +153,13 @@ class Model:
         )
 
     @classmethod
-    def from_file(cls, url_or_path: str, *, in_memory: bool = False) -> "Model":
+    def from_file(
+        cls,
+        url_or_path: str,
+        *,
+        in_memory: Optional[bool] = None,
+        store: Optional["BuildingMOTIF"] = None,
+    ) -> "Model":
         """Create a new model from a file.
 
         :param in_memory: load without registering a stored model
@@ -154,10 +174,16 @@ class Model:
 
         # if graph parsing fails, it will raise an exception
         graph.parse(url_or_path, format=rdflib.util.guess_format(url_or_path))
-        return cls.from_graph(graph, in_memory=in_memory)
+        return cls.from_graph(graph, in_memory=in_memory, store=store)
 
     @classmethod
-    def load(cls, id: Optional[int] = None, name: Optional[str] = None) -> "Model":
+    def load(
+        cls,
+        id: Optional[int] = None,
+        name: Optional[str] = None,
+        *,
+        store: "BuildingMOTIF",
+    ) -> "Model":
         """Get model from database by id or name.
 
         :param id: model id, defaults to None
@@ -168,7 +194,7 @@ class Model:
         :return: model
         :rtype: Model
         """
-        bm = get_building_motif()
+        bm = require_store(store)
         if id is not None:
             db_model = bm.table_connection.get_db_model(id)
         elif name is not None:
@@ -267,8 +293,6 @@ class Model:
 
         Stored template dependencies are inlined into independent definitions.
         """
-        from buildingmotif.dataclasses.library import Library
-
         fork = Model(
             None,
             self.name,
@@ -279,15 +303,48 @@ class Model:
             self._scope,
         )
         for source in self.manifest._loaded_libraries():
-            lib = Library.in_memory(source.name, source.get_shape_collection().graph)
-            for template in source.get_templates():
-                if template.get_dependencies():
-                    template = template.inline_dependencies()
-                lib.create_template(
-                    template.name, template.body, template.optional_args
-                )
-            fork.manifest.add(lib)
+            fork.manifest.add(source.resolve())
         return fork
+
+    def save(self, *, store: "BuildingMOTIF") -> "Model":
+        """Create a stored copy. Save its libraries in this store first.
+
+        The caller owns the transaction. Never overwrite an existing model.
+        """
+        from rdflib.compare import isomorphic
+
+        from buildingmotif.database.errors import ModelNotFound
+        from buildingmotif.dataclasses.library import Library
+
+        require_store(store)
+        try:
+            store.table_connection.get_db_model_by_name(self.name)
+        except ModelNotFound:
+            pass
+        else:
+            raise ValueError(f"Model already exists: {self.name}")
+        members = []
+        for source in self.manifest._loaded_libraries():
+            member = Library.by_name(source.name, store=store)
+            # Oxigraph reads simple literals back as xsd:string. Its term
+            # lookup handles both forms. Fall back to isomorphism for
+            # independently parsed shapes with different blank node labels.
+            expected = source.get_shape_collection().graph
+            actual = member.get_shape_collection().graph
+            if len(expected) != len(actual) or (
+                not all(t in actual for t in expected)
+                and not isomorphic(expected, actual)
+            ):
+                raise ValueError(f"Different library content: {source.name}")
+            members.append(member)
+        if set(self.graph.subjects(rdflib.RDF.type, rdflib.OWL.Ontology)) != {
+            rdflib.URIRef(self.name)
+        }:
+            raise ValueError("Model URI must match the ontology declaration")
+        result = Model.from_graph(self.graph, store=store)
+        result.description = self.description
+        result.manifest.add(members, import_depth=0)
+        return result
 
     def diff(self, other: "Model") -> "Patch":
         """Return the assertion edits from this snapshot to another."""

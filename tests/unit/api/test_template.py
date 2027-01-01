@@ -14,7 +14,7 @@ zone2,cav2
 
 def test_get_all_templates(client, building_motif):
     # Setup
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=building_motif)
     lib.create_template("my_template")
     lib.create_template("your_template")
 
@@ -40,7 +40,7 @@ def test_get_all_templates(client, building_motif):
 
 def test_get_template(client, building_motif):
     # Setup
-    lib = Library.create("my_library")
+    lib = Library.create("my_library", store=building_motif)
     template = lib.create_template("my_template")
 
     # Act
@@ -62,7 +62,7 @@ def test_get_template(client, building_motif):
 
 def test_get_template_with_parameters(client, building_motif):
     # Setup
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
 
     # Act
@@ -83,8 +83,8 @@ def test_get_template_not_found(client):
 
 
 def test_evaluate_bindings(client, building_motif):
-    model = Model.create(uri="urn:my_model")
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    model = Model.create(uri="urn:my_model", store=building_motif)
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -110,7 +110,7 @@ def test_evaluate_bindings(client, building_motif):
 
 
 def test_evaluate_bindings_bad_templated_id(client, building_motif):
-    model = Model.create(uri="urn:my_model")
+    model = Model.create(uri="urn:my_model", store=building_motif)
 
     results = client.post(
         "/templates/-1/evaluate/bindings",
@@ -124,7 +124,7 @@ def test_evaluate_bindings_bad_templated_id(client, building_motif):
 
 
 def test_evaluate_bindings_no_body(client, building_motif):
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -135,8 +135,8 @@ def test_evaluate_bindings_no_body(client, building_motif):
 
 
 def test_evaluate_bindings_bad_body(client, building_motif):
-    model = Model.create(uri="urn:my_model")
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    model = Model.create(uri="urn:my_model", store=building_motif)
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -163,7 +163,7 @@ def test_evaluate_bindings_bad_body(client, building_motif):
 
 
 def test_evaluate_bindings_bad_model_id(client, building_motif):
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -182,8 +182,8 @@ def test_evaluate_bindings_bad_model_id(client, building_motif):
 def test_evaluate_ingress(client, building_motif):
     # create a 'MODEL' namespace here to scope the entities we create
     MODEL = Namespace("urn:my_model/")
-    model = Model.create(uri=MODEL)
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    model = Model.create(uri=MODEL, store=building_motif)
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -204,7 +204,7 @@ def test_evaluate_ingress(client, building_motif):
 
 
 def test_evaluate_ingress_no_body(client, building_motif):
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -215,8 +215,8 @@ def test_evaluate_ingress_no_body(client, building_motif):
 
 
 def test_evaluate_ingress_bad_body(client, building_motif):
-    model = Model.create(uri="urn:my_model")
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    model = Model.create(uri="urn:my_model", store=building_motif)
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}
@@ -243,7 +243,7 @@ def test_evaluate_ingress_bad_body(client, building_motif):
 
 
 def test_evaluate_ingress_bad_model_id(client, building_motif):
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=building_motif)
     zone = lib.get_template_by_name("zone")
     zone.inline_dependencies()
     assert zone.parameters == {"name", "cav"}

@@ -226,9 +226,9 @@ existing `ShapeCollection` on demand:
 
 ```python
 from buildingmotif.dataclasses import ShapeCollection, Library
-sc = ShapeCollection.create()
+sc = ShapeCollection.create(store=bm)
 sc.graph.parse(data=my_shapes_turtle, format="turtle")
-lib = Library.create("my-library")
+lib = Library.create("my-library", store=bm)
 sc.infer_templates(lib)          # templates appear in lib
 ```
 
@@ -283,7 +283,7 @@ others):
 from rdflib import Namespace
 from buildingmotif.dataclasses import Library
 BLDG = Namespace("urn:bldg/")
-lib = Library.from_directory("my_library")
+lib = Library.from_directory("my_library", store=bm)
 t = lib.get_template_by_name("vav-cooling-only")
 g = t.substitute({"name": BLDG["vav1"], "ztemp": BLDG["vav1_ZN_T"], "dmp": BLDG["vav1_dmp"],
                 "zone": BLDG["zone1"], "dat": BLDG["vav1_DAT"], "occ": BLDG["vav1_occ"],

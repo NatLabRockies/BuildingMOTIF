@@ -48,7 +48,7 @@ def _mincount_class_shapes() -> Graph:
 
 
 def test_prepared_template_repair(bm: BuildingMOTIF):
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
     data = Graph().add((BLDG.x, RDF.type, BLDG.Foo))
     prepared = prepare(shapes=_mincount_class_shapes())
@@ -64,14 +64,14 @@ def test_template_mint_beats_naive_shifty_candidate(bm: BuildingMOTIF):
     """A minCount+class failure: the template-guided proposal mints a *typed*
     instance (sound + progress) and ranks first, whereas pyshifty's own
     candidates are at best sound-but-not-progress."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
 
     shapes = _mincount_class_shapes()
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -131,7 +131,7 @@ def test_recursive_synthesis_builds_deep_sh_node(bm: BuildingMOTIF):
     data = Graph().parse(
         data="@prefix ex: <http://ex/> .\nex:root a ex:Root .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -145,13 +145,13 @@ def test_recursive_synthesis_builds_deep_sh_node(bm: BuildingMOTIF):
     # applying it clears the violation with nothing new introduced
     assert best.outcome is not None
     assert best.outcome.is_sound and best.outcome.is_progress
-    assert len(best.advance(ctx.session).witnesses()) == 0
+    assert prepare(shapes=shapes).validate(best.patch.apply(model).graph).conforms
 
 
 def test_reuse_existing_node_via_monomorphism(bm: BuildingMOTIF):
     """If the model already contains a node monomorphic to the template, the
     engine reuses it rather than minting a new one."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
 
     shapes = _mincount_class_shapes()
@@ -162,7 +162,7 @@ def test_reuse_existing_node_via_monomorphism(bm: BuildingMOTIF):
         ),
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -194,7 +194,7 @@ def test_deletion_direction_for_sh_not(bm: BuildingMOTIF):
         ),
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -218,7 +218,7 @@ def test_get_broken_entities_maps_graph_level_failure_to_model(bm: BuildingMOTIF
         format="turtle",
     )
     data = Graph()
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
 
@@ -254,7 +254,7 @@ def test_brick_point_inverse_axioms_do_not_break_has_point_templates(
         """,
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -268,7 +268,7 @@ def test_get_reasons_with_severity_wraps_pyshifty_reasons(bm: BuildingMOTIF):
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -301,7 +301,7 @@ def test_class_failure_separates_validation_reason_from_repair_summary(
         """,
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -388,7 +388,7 @@ def test_stable_ids_survive_normalized_statement_deduplication(
         data="@prefix ex: <http://ex/> . ex:x ex:q ex:y .",
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -446,7 +446,7 @@ def test_sparql_constraint_reason_includes_diagnostic(bm: BuildingMOTIF):
         """,
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -481,13 +481,13 @@ def test_sparql_constraint_reason_includes_diagnostic(bm: BuildingMOTIF):
 def test_as_templates_resolves_violation(bm: BuildingMOTIF):
     """``as_templates`` lifts the best sound repair into a BuildingMOTIF
     template whose body fixes the failure when merged into the model."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
     shapes = _mincount_class_shapes()
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -510,13 +510,13 @@ def test_any_sound_repair_can_be_lifted_to_template(bm: BuildingMOTIF):
     """Any sound proposal -- not just the best -- can be lifted via
     ``RepairProposal.as_template`` (with no library supplied), and every lifted
     alternative resolves the violation."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
     shapes = _mincount_class_shapes()
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -543,13 +543,13 @@ def test_all_repair_templates_returns_alternatives(bm: BuildingMOTIF):
     """``all_repair_templates`` returns every sound repair as a separate
     template, grouped by focus (unlike ``as_templates``, which keeps only the
     best per failure)."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
     shapes = _mincount_class_shapes()
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -583,9 +583,9 @@ def test_auto_route_pyshifty_engine_returns_algebraic_context(bm: BuildingMOTIF)
         """,
         format="turtle",
     )
-    shape_lib = Library.from_ontology(shape_graph)
+    shape_lib = Library.from_ontology(shape_graph, store=bm)
 
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_triples((BLDG["z1"], A, BLDG["Zone"]))
 
     ctx = model.validate([shape_lib.get_shape_collection()])
@@ -648,9 +648,9 @@ def test_sparql_constraint_fires_after_shape_collection_round_trips_through_stor
     )
     # loaded through Library.load, so the shape collection is persisted via
     # BuildingMOTIF's normal storage path (not just an in-memory Graph)
-    shape_lib = Library.from_ontology(shape_graph)
+    shape_lib = Library.from_ontology(shape_graph, store=bm)
 
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_triples((BLDG["x"], A, BRICK["Zone_Air_Temperature_Sensor"]))
     model.add_triples((BLDG["x"], BRICK["value"], Literal(-40)))
 
@@ -667,7 +667,7 @@ def test_sparql_constraint_fires_after_shape_collection_round_trips_through_stor
     assert "Brick" in rw.sparql_diagnostics[0].query
 
     # a model with a non-negative reading conforms
-    model2 = Model.create(Namespace("urn:bldg2/"))
+    model2 = Model.create(Namespace("urn:bldg2/"), store=bm)
     model2.add_triples((BLDG["x"], A, BRICK["Zone_Air_Temperature_Sensor"]))
     model2.add_triples((BLDG["x"], BRICK["value"], Literal(72)))
     ctx2 = model2.validate([shape_lib.get_shape_collection()])
@@ -687,13 +687,13 @@ def test_repair_config_defaults_match_historical_budgets():
 def test_repair_config_is_threaded_to_the_engine(bm: BuildingMOTIF):
     """A caller-supplied config reaches the engine -- including ``candidate_limit``,
     which was previously unreachable because the context never passed it on."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)
     shapes = _mincount_class_shapes()
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     config = RepairConfig(
@@ -710,7 +710,7 @@ def test_repair_config_is_threaded_to_the_engine(bm: BuildingMOTIF):
 
 def test_max_templates_none_disables_the_cap(bm: BuildingMOTIF):
     """``max_templates=None`` means no limit, and does not warn."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     for i in range(30):
         body = Graph()
         body.add((PARAM["name"], A, EX.Thing))
@@ -720,7 +720,7 @@ def test_max_templates_none_disables_the_cap(bm: BuildingMOTIF):
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -739,7 +739,7 @@ def test_max_templates_none_disables_the_cap(bm: BuildingMOTIF):
 def test_max_templates_truncation_warns_once(bm: BuildingMOTIF):
     """Truncation is by library order rather than relevance, so it warns -- but
     only once per engine, no matter how many witnesses ask for proposals."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     for i in range(30):
         body = Graph()
         body.add((PARAM["name"], A, EX.Thing))
@@ -749,7 +749,7 @@ def test_max_templates_truncation_warns_once(bm: BuildingMOTIF):
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -787,7 +787,7 @@ def test_relevance_filter_keeps_max_templates_from_binding(bm: BuildingMOTIF):
     """A large library with a single relevant template is cut to that template
     *before* the ``max_templates`` budget applies -- so the default cap does not
     bind and no truncation warning fires, even with 60 templates."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     _thing_template(lib)  # the one relevant template (name a ex:Thing)
     for i in range(60):
         body = Graph()
@@ -798,7 +798,7 @@ def test_relevance_filter_keeps_max_templates_from_binding(bm: BuildingMOTIF):
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -823,7 +823,7 @@ def test_relevance_filter_keeps_superclass_templates_for_reuse(bm: BuildingMOTIF
     """A template typed with a *superclass* of the required class must survive
     the filter: monomorphism can reuse an existing, more-specific model node
     that satisfies the obligation."""
-    lib = Library.create("repairlib")
+    lib = Library.create("repairlib", store=bm)
     # template roots name at ex:Thing; requirement is also ex:Thing, but the
     # reuse target in the model is the subclass ex:Special
     _thing_template(lib)
@@ -840,7 +840,7 @@ def test_relevance_filter_keeps_superclass_templates_for_reuse(bm: BuildingMOTIF
         ),
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -885,7 +885,7 @@ def test_ontology_projection_preserves_matching_semantics(bm: BuildingMOTIF):
     assert (EX.Special, RDFS.subClassOf, EX.Thing) in projected
     assert (EX.Special, RDF.type, OWL.Class) in projected
 
-    lib = Library.create("l")
+    lib = Library.create("l", store=bm)
     body = Graph()
     body.add((PARAM["name"], A, EX.Thing))
     tmpl = lib.create_template("thing-t", body)
@@ -917,7 +917,7 @@ def test_empty_shape_collection_list_validates(bm: BuildingMOTIF):
         """,
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], Graph(), data, model)
@@ -940,7 +940,7 @@ def test_missing_edges_name_the_edge_that_would_close_the_deficit(bm: BuildingMO
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -966,7 +966,7 @@ def test_target_shape_comes_off_the_witness_not_the_pairing(bm: BuildingMOTIF):
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
@@ -981,14 +981,14 @@ def test_target_shape_comes_off_the_witness_not_the_pairing(bm: BuildingMOTIF):
 
 def test_preview_reports_the_run_a_repair_would_produce(bm: BuildingMOTIF):
     """``preview`` answers "what would this fix?" without mutating anything."""
-    lib = Library.create("previewlib")
+    lib = Library.create("previewlib", store=bm)
     _thing_template(lib)
 
     shapes = _mincount_class_shapes()
     data = Graph().parse(
         data="@prefix bldg: <urn:bldg/> .\nbldg:x a bldg:Foo .", format="turtle"
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
 
     ctx = AlgebraicValidationContext.from_compiled(
@@ -1075,7 +1075,7 @@ def test_near_misses_name_the_reusable_nodes(bm: BuildingMOTIF):
     ``vav2``, which has nothing on the path at all and needs a new node. The
     report has to be able to tell them apart.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1098,7 +1098,7 @@ def test_near_misses_exclude_nodes_serving_another_slot(bm: BuildingMOTIF):
     reached it, the class test failed -- but proposing to retype it would fix
     one slot by breaking the other.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1112,7 +1112,7 @@ def test_near_misses_exclude_nodes_serving_another_slot(bm: BuildingMOTIF):
 
 def test_missing_edge_renders_prefixed_names(bm: BuildingMOTIF):
     """A report is read by people: ``brick:hasPoint`` beats the full IRI."""
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1135,7 +1135,7 @@ def test_nested_obligation_reads_as_an_amendment(bm: BuildingMOTIF):
     is attributed to the top-level deficit whose near misses name ``sen_a``, so
     it inherits that slot's name and required class.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1160,7 +1160,7 @@ def test_nested_obligation_path_is_not_forced_into_a_term(bm: BuildingMOTIF):
     ``...22-rdf-syntax-ns#type/rdfs:subClassOf*``, which a caller would then use
     against the model graph and silently match nothing.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1182,7 +1182,7 @@ def test_nested_obligation_dropped_for_a_node_serving_another_slot(
     ``Damper_Position_Command`` and the damper slot never breaks. Only the
     near-miss exclusion keeps it out of the report.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1208,7 +1208,7 @@ def test_repair_amends_a_near_miss_instead_of_minting(bm: BuildingMOTIF):
     graph. Left to the tree the engine proposes a phantom second sensor and
     leaves the real, already-wired point mislabelled.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)
@@ -1265,7 +1265,7 @@ def test_amendment_is_skipped_for_a_non_class_slot(bm: BuildingMOTIF):
         """,
         format="turtle",
     )
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], shapes, data, model)
 
@@ -1285,7 +1285,7 @@ def test_join_is_refused_when_the_two_runs_name_different_shapes(
     findings wearing another finding's reasons, with nothing raised. The shape
     IRI is derived separately on each side, so it can check the assumption.
     """
-    model = Model.create(BLDG)
+    model = Model.create(BLDG, store=bm)
     data = _vav_data()
     model.add_graph(data)
     ctx = AlgebraicValidationContext.from_compiled([], _vav_shapes(), data, model)

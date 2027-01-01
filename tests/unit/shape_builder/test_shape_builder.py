@@ -11,7 +11,7 @@ from tests.unit.helpers import shapes_as_library
 
 @pytest.fixture
 def constraints_library(bm: BuildingMOTIF):
-    return Library.from_ontology("constraints/constraints.ttl")
+    return Library.from_ontology("constraints/constraints.ttl", store=bm)
 
 
 # test #1
@@ -20,10 +20,10 @@ def constraints_library(bm: BuildingMOTIF):
 # - assert fails validation
 # - add equip to model
 # - assert passes validation
-def test_node_shape(constraints_library: Library):
+def test_node_shape(constraints_library: Library, bm):
     model_namespace = Namespace("http://example.org/")
     shapes_namespace = Namespace("http://exampleshapes.org/")
-    model = Model.create(uri=model_namespace)
+    model = Model.create(uri=model_namespace, store=bm)
 
     # Make shape which looks for one brick:AHU
     ahu_shape = (
@@ -34,7 +34,8 @@ def test_node_shape(constraints_library: Library):
     )
     ahu_shape.add_property(SH["targetNode"], BNode())
     model.manifest.add(
-        shapes_as_library(ahu_shape, "urn:test/ahu-shape"), constraints_library
+        shapes_as_library(ahu_shape, "urn:test/ahu-shape", store=bm),
+        constraints_library,
     )
 
     # Validate shape against model, expected to fail
@@ -56,10 +57,10 @@ def test_node_shape(constraints_library: Library):
 # - Validate and Fail
 # - Add point
 # - Validate and Pass
-def test_property_shape(constraints_library: Library):
+def test_property_shape(constraints_library: Library, bm):
     model_namespace = Namespace("http://example.org/")
     shapes_namespace = Namespace("http://exampleshapes.org/")
-    model = Model.create(uri=model_namespace)
+    model = Model.create(uri=model_namespace, store=bm)
 
     # Add AHU to graph
     model.add_triples((model_namespace["AHU_1"], A, BRICK["AHU"]))
@@ -85,7 +86,9 @@ def test_property_shape(constraints_library: Library):
 
     # Add shapes to graph
     model.manifest.add(
-        shapes_as_library(ahu_shape + application_shape, "urn:test/ahu-shapes"),
+        shapes_as_library(
+            ahu_shape + application_shape, "urn:test/ahu-shapes", store=bm
+        ),
         constraints_library,
     )
 

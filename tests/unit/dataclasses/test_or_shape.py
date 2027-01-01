@@ -32,20 +32,21 @@ def _or_shapes() -> Graph:
     )
 
 
-def _failing_model(extra_shapes: str = "") -> Model:
-    model = Model.create("urn:bldg/")
+def _failing_model(bm, extra_shapes: str = "") -> Model:
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(
         Graph().parse(
             data="@prefix ex: <http://ex/> .\n<urn:bldg/m1> a ex:Meter .",
             format="turtle",
         )
     )
-    model.manifest.add(shapes_as_library(_or_shapes(), "urn:test/or-shapes"))
+    model.manifest.add(shapes_as_library(_or_shapes(), "urn:test/or-shapes", store=bm))
     if extra_shapes:
         model.manifest.add(
             shapes_as_library(
                 Graph().parse(data=extra_shapes, format="turtle"),
                 "urn:test/extra-shapes",
+                store=bm,
             )
         )
     return model
@@ -55,7 +56,7 @@ def _failing_model(extra_shapes: str = "") -> Model:
 
 
 def test_or_violation_is_reported(bm: BuildingMOTIF):
-    ctx = _failing_model().validate(shacl_engine="pyshacl")
+    ctx = _failing_model(bm).validate(shacl_engine="pyshacl")
     assert not ctx.valid
     diffs = [d for s in ctx.diffset.values() for d in s if isinstance(d, OrShape)]
     assert diffs, "expected an OrShape diff"
@@ -63,7 +64,7 @@ def test_or_violation_is_reported(bm: BuildingMOTIF):
 
 def test_as_templates_does_not_raise_on_a_disjunction(bm: BuildingMOTIF):
     """This used to raise NotImplementedError from GraphDiff.resolve()."""
-    ctx = _failing_model().validate(shacl_engine="pyshacl")
+    ctx = _failing_model(bm).validate(shacl_engine="pyshacl")
     assert ctx.as_templates() == []
 
 
@@ -71,12 +72,13 @@ def test_a_disjunction_does_not_discard_other_repairs(bm: BuildingMOTIF):
     """The real cost of the crash: one unresolvable diff lost every repair in
     the report, including the ones that were perfectly resolvable."""
     model = _failing_model(
+        bm,
         extra_shapes="""
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         @prefix ex: <http://ex/> .
         ex:SerialShape a sh:NodeShape ; sh:targetClass ex:Meter ;
           sh:property [ sh:path ex:serial ; sh:minCount 1 ] .
-        """
+        """,
     )
     ctx = model.validate(shacl_engine="pyshacl")
     templates = ctx.as_templates()
@@ -88,7 +90,7 @@ def test_a_disjunction_does_not_discard_other_repairs(bm: BuildingMOTIF):
 def test_or_reason_describes_branches_not_blank_node_ids(bm: BuildingMOTIF):
     """`sh:or` branches are usually inline blank nodes, so printing the term
     gave an opaque identifier like `nb1f2...`. Describe what each constrains."""
-    ctx = _failing_model().validate(shacl_engine="pyshacl")
+    ctx = _failing_model(bm).validate(shacl_engine="pyshacl")
     diff = next(d for s in ctx.diffset.values() for d in s if isinstance(d, OrShape))
     reason = diff.reason()
     # the branches are named by what they constrain. (The prefix is whatever
@@ -108,7 +110,7 @@ def test_algebraic_engine_offers_the_branches_as_alternatives(bm: BuildingMOTIF)
     """pyshifty models `sh:or` as an `Any` node and enumerates the branches as
     separate, individually gated proposals -- the thing the legacy API has no
     way to express."""
-    ctx = _failing_model().validate(shacl_engine="pyshifty")
+    ctx = _failing_model(bm).validate(shacl_engine="pyshifty")
     assert isinstance(ctx, AlgebraicValidationContext)
     assert not ctx.conforms
 
@@ -126,7 +128,7 @@ def test_algebraic_engine_offers_the_branches_as_alternatives(bm: BuildingMOTIF)
 def test_each_branch_proposal_is_separately_sound(bm: BuildingMOTIF):
     """Crucially the branches are *alternatives*: each repairs the violation on
     its own, so none of them asserts both."""
-    ctx = _failing_model().validate(shacl_engine="pyshifty")
+    ctx = _failing_model(bm).validate(shacl_engine="pyshifty")
     assert isinstance(ctx, AlgebraicValidationContext)
     for witness in ctx.witnesses:
         for proposal in witness.proposals(limit=8):
@@ -141,10 +143,10 @@ def test_each_branch_proposal_is_separately_sound(bm: BuildingMOTIF):
 # -- decompiling sh:or into alternative templates ------------------------
 
 
-def _disjunctive_shape_collection():
+def _disjunctive_shape_collection(bm):
     from buildingmotif.dataclasses import ShapeCollection
 
-    sc = ShapeCollection.create()
+    sc = ShapeCollection.create(store=bm)
     sc.add_graph(
         Graph().parse(
             data="""
@@ -172,8 +174,8 @@ def test_or_branches_become_alternative_templates(bm: BuildingMOTIF):
     with `sh:or` decompiles into one template per way of satisfying it."""
     from buildingmotif.dataclasses import Library
 
-    lib = Library.create("meters")
-    _disjunctive_shape_collection().infer_templates(lib)
+    lib = Library.create("meters", store=bm)
+    _disjunctive_shape_collection(bm).infer_templates(lib)
     names = {t.name for t in lib.get_templates()}
 
     assert "http://ex/Meter" in names, "the base template still exists"
@@ -186,8 +188,8 @@ def test_alternatives_follow_declaration_order(bm: BuildingMOTIF):
     only ranking the shape carries, so alt1 is the first branch written."""
     from buildingmotif.dataclasses import Library
 
-    lib = Library.create("meters")
-    _disjunctive_shape_collection().infer_templates(lib)
+    lib = Library.create("meters", store=bm)
+    _disjunctive_shape_collection(bm).infer_templates(lib)
 
     alt1 = lib.get_template_by_name("http://ex/Meter-alt1")
     alt2 = lib.get_template_by_name("http://ex/Meter-alt2")
@@ -200,8 +202,8 @@ def test_each_alternative_carries_the_common_requirements(bm: BuildingMOTIF):
     branch, so filling any single one satisfies the whole shape."""
     from buildingmotif.dataclasses import Library
 
-    lib = Library.create("meters")
-    _disjunctive_shape_collection().infer_templates(lib)
+    lib = Library.create("meters", store=bm)
+    _disjunctive_shape_collection(bm).infer_templates(lib)
 
     for name in ("http://ex/Meter-alt1", "http://ex/Meter-alt2"):
         params = lib.get_template_by_name(name).parameters
@@ -213,8 +215,8 @@ def test_no_alternative_conjoins_the_branches(bm: BuildingMOTIF):
     """The whole point: alternatives, not a conjunction."""
     from buildingmotif.dataclasses import Library
 
-    lib = Library.create("meters")
-    _disjunctive_shape_collection().infer_templates(lib)
+    lib = Library.create("meters", store=bm)
+    _disjunctive_shape_collection(bm).infer_templates(lib)
 
     for t in lib.get_templates():
         params = t.parameters
@@ -226,7 +228,7 @@ def test_no_alternative_conjoins_the_branches(bm: BuildingMOTIF):
 def test_shape_without_or_gains_no_alternatives(bm: BuildingMOTIF):
     from buildingmotif.dataclasses import Library, ShapeCollection
 
-    sc = ShapeCollection.create()
+    sc = ShapeCollection.create(store=bm)
     sc.add_graph(
         Graph().parse(
             data="""
@@ -239,6 +241,6 @@ def test_shape_without_or_gains_no_alternatives(bm: BuildingMOTIF):
             format="turtle",
         )
     )
-    lib = Library.create("simple")
+    lib = Library.create("simple", store=bm)
     sc.infer_templates(lib)
     assert {t.name for t in lib.get_templates()} == {"http://ex/Simple"}

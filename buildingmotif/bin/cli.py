@@ -7,7 +7,6 @@ from pathlib import Path
 
 from buildingmotif import BuildingMOTIF
 from buildingmotif.dataclasses import Library
-from buildingmotif.ingresses.bacnet import BACnetNetwork
 
 cli = argparse.ArgumentParser(
     prog="buildingmotif", description="CLI Interface for common BuildingMOTIF tasks"
@@ -100,17 +99,15 @@ def load(args):
       Use 'get_default_libraries_yml' for the format of the expected libraries.yml file
     """
     db_uri = get_db_uri(args)
-    bm = BuildingMOTIF(db_uri, graph_store_path=get_graph_store_path(args))
-    bm.setup_tables()
-    for directory in args.dir or []:
-        Library.from_directory(directory)
-    for ont in args.ont or []:
-        Library.from_ontology(ont)
-    for library_manifest_file in args.library_manifest_file or []:
-        manifest_path = Path(library_manifest_file)
-        log.info(f"Loading buildingmotif libraries listed in {manifest_path}")
-        Library.load_from_libraries_yml(str(manifest_path))
-    bm.session.commit()
+    with BuildingMOTIF(db_uri, graph_store_path=get_graph_store_path(args)) as bm:
+        for directory in args.dir or []:
+            Library.from_directory(directory, store=bm)
+        for ont in args.ont or []:
+            Library.from_ontology(ont, store=bm)
+        for library_manifest_file in args.library_manifest_file or []:
+            manifest_path = Path(library_manifest_file)
+            log.info(f"Loading buildingmotif libraries listed in {manifest_path}")
+            Library.load_from_libraries_yml(str(manifest_path), store=bm)
 
 
 @subcommand()
@@ -173,6 +170,8 @@ def app():
 )
 def scan(args):
     """Scans a BACnet network and generates a JSON file for later processing"""
+    from buildingmotif.ingresses.bacnet import BACnetNetwork
+
     bacnet_network = BACnetNetwork(args.ip)
     bacnet_network.dump(Path(args.output_file))
 

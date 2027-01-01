@@ -12,7 +12,7 @@ from buildingmotif.namespaces import BACNET, BRICK, RDF
 @pytest.mark.bacnet
 def test_bacnet_ingress(bm):
     BLDG = Namespace("urn:building/")
-    m = Model.create(BLDG, "test building for bacnet scan")
+    m = Model.create(BLDG, "test building for bacnet scan", store=bm)
     bacnet = BACnetNetwork("172.24.0.2/32")
     tobrick = BACnetToBrickIngress(bm, bacnet)
     m.add_graph(tobrick.graph(BLDG))
@@ -30,7 +30,7 @@ def test_bacnet_ingress(bm):
 @pytest.mark.bacnet
 def test_bacnet_scan_cli(bm, tmp_path):
     BLDG = Namespace("urn:building/")
-    m = Model.create(BLDG, "test building for bacnet scan")
+    m = Model.create(BLDG, "test building for bacnet scan", store=bm)
     d = tmp_path / "scans"
     d.mkdir()
     output_file = d / "output.json"

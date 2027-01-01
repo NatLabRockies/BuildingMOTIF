@@ -35,8 +35,8 @@ def test_cascade_delete_library_cascades(bm):
     )
 
     # Add a dependency relationship between template1 and template2.
-    template1 = Template.load(template1.id)
-    template2 = Template.load(template2.id)
+    template1 = Template.load(template1.id, store=bm)
+    template2 = Template.load(template2.id, store=bm)
     template1.add_dependency(template2, {"name": "dependency"})
     # Verify the dependency exists.
     deps = bm.table_connection.get_db_template_dependencies(template1.id)
@@ -70,8 +70,8 @@ def test_cascade_delete_dependent_multi_library(bm):
         name="template2", library_id=library2.id
     )
     # Load templates to add dependency and verify dependency relationship.
-    template1 = Template.load(template1.id)
-    template2 = Template.load(template2.id)
+    template1 = Template.load(template1.id, store=bm)
+    template2 = Template.load(template2.id, store=bm)
     # Add dependency: template1 depends on template2
     template1.add_dependency(template2, {"name": "dependency"})
     # Verify dependency exists.
@@ -103,8 +103,8 @@ def test_cascade_delete_dependency_multi_library(bm):
         name="template2", library_id=library2.id
     )
     # Load templates to add dependency and verify dependency relationship.
-    template1 = Template.load(template1.id)
-    template2 = Template.load(template2.id)
+    template1 = Template.load(template1.id, store=bm)
+    template2 = Template.load(template2.id, store=bm)
     # Add dependency: template1 depends on template2
     template1.add_dependency(template2, {"name": "dependency"})
     # Verify dependency exists.
@@ -135,8 +135,8 @@ def test_depedency_resolves_after_library_replacement(bm):
         name="template2", library_id=library2.id
     )
     # Load templates to add dependency and verify dependency relationship.
-    template1 = Template.load(template1.id)
-    template2 = Template.load(template2.id)
+    template1 = Template.load(template1.id, store=bm)
+    template2 = Template.load(template2.id, store=bm)
     # Add dependency: template1 depends on template2
     template1.add_dependency(template2, {"name": "dependency"})
     # Verify dependency exists.

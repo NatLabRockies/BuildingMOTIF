@@ -229,7 +229,7 @@ asserts "the model contains exactly N instances of Class." Load the constraints 
 associate it:
 
 ```python
-manifest = Library.from_ontology("my_manifest.ttl")
+manifest = Library.from_ontology("my_manifest.ttl", store=bm)
 model.manifest.add(manifest)
 ctx = model.validate()   # validates against the manifest by default
 ```

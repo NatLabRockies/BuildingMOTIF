@@ -61,17 +61,17 @@ bm = BuildingMOTIF("sqlite://")
 BLDG = Namespace('urn:bldg/')
 
 # create the building model
-model = Model.create(BLDG, description="This is a test model for a simple building")
+model = Model.create(BLDG, description="This is a test model for a simple building", store=bm)
 
 # load tutorial 1 model
 model.graph.parse("tutorial1_model.ttl", format="ttl")
 
 # load libraries included with the Python package
-constraints = Library.from_ontology("constraints/constraints.ttl")
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
+constraints = Library.from_ontology("constraints/constraints.ttl", store=bm)
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
 
 # Guideline 36 is repository-only.
-g36 = Library.from_directory("../../libraries/ashrae/guideline36")
+g36 = Library.from_directory("../../libraries/ashrae/guideline36", store=bm)
 ```
 
 ## Model Validation - Ontology
@@ -229,7 +229,7 @@ against its manifest is the most common use case, so this is treated specially i
 
 ```{code-cell}
 # load manifest into BuildingMOTIF as its own library!
-manifest = Library.from_ontology("tutorial1_manifest.ttl")
+manifest = Library.from_ontology("tutorial1_manifest.ttl", store=bm)
 # add that library to the model's manifest
 model.manifest.add(manifest)
 # it is a set of libraries, so we can always see what is in it
@@ -356,7 +356,7 @@ site_constraints = Library.from_ontology(rdflib.Graph().parse(data="""
     sh:message "AHUs must match the single-zone VAV AHU shape" ;
     sh:targetClass brick:AHU ;
     sh:node <urn:ashrae/g36/4.8/sz-vav-ahu/sz-vav-ahu> .
-"""))
+"""), store=bm)
 
 model.manifest.add(site_constraints)
 print(model.manifest.library_names)
@@ -369,7 +369,7 @@ print(model.manifest.library_names)
 
 ```{code-cell}
 # load manifest into BuildingMOTIF as its own library!
-manifest = Library.from_ontology("tutorial1_manifest.ttl")
+manifest = Library.from_ontology("tutorial1_manifest.ttl", store=bm)
 
 # gather these into a list for ease of use
 shape_collections = [

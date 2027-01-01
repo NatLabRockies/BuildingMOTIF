@@ -46,8 +46,8 @@ for a longer walkthrough.
 ## Work without a store
 
 Use `in_memory=True` on `Model.create`, `Model.from_graph` or `Model.from_file`
-to keep the model independent of any open database. The default still uses
-the active store. An in-memory library copies a local RDF graph. Supply its
+to keep the model independent of any open database. The stored constructors require
+`store=bm`. An in-memory library copies a local RDF graph. Supply its
 imports as additional library objects in the same manifest. Detached
 manifests never fetch imports or look up a stored library by name.
 Missing imports raise by default. If you deliberately want partial results,
@@ -93,8 +93,8 @@ their union (`facts.closure`). Each call takes a fresh snapshot. Removing
 a supporting assertion can therefore retract a derived fact on the next
 call. Export `model.graph` to retain the assertions alone.
 
-This first in-memory path supports independent template definitions and
-substitution. Use a stored library for dependency resolution and automatic
+Detached libraries support template definitions, dependency resolution and
+substitution. Use an explicit catalog for import-aware
 template inference. To retain a detached model across sessions, serialize
 its graph and keep its library sources separately.
 

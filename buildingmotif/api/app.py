@@ -53,6 +53,8 @@ def create_app(
     graph_store_path: Optional[Union[str, Path]] = None,
     knowledge_index_path: Optional[Union[str, Path]] = None,
     knowledge_service=None,
+    *,
+    store: Optional[BuildingMOTIF] = None,
 ):
     """Creates a Flask API.
 
@@ -80,7 +82,7 @@ def create_app(
         ),
         KNOWLEDGE_INDEX_PATH=knowledge_index_path or os.getenv("KNOWLEDGE_INDEX_PATH"),
     )
-    app.building_motif = BuildingMOTIF(
+    app.building_motif = store or BuildingMOTIF(
         app.config["DB_URI"],
         shacl_engine=shacl_engine,
         graph_store_path=app.config["GRAPH_STORE_PATH"],
@@ -89,8 +91,7 @@ def create_app(
         else None,
         knowledge_service=knowledge_service,
     )
-    # create_app is also used in tests that may already hold the singleton.
-    # Ensure an explicitly injected service is applied to that existing instance.
+    # An injected store belongs to the caller.
     if knowledge_service is not None and (
         not app.building_motif.has_knowledge
         or app.building_motif.knowledge is not knowledge_service

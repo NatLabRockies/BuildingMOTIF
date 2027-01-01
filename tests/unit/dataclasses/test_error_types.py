@@ -19,17 +19,17 @@ EX = Namespace("http://ex/")
 def test_model_load_without_id_or_name_raises_value_error(bm: BuildingMOTIF):
     """Bad arguments are a ValueError, matching Library.load()."""
     with pytest.raises(ValueError, match="either id or name"):
-        Model.load()
+        Model.load(store=bm)
 
 
 def test_library_from_directory_missing_raises_file_not_found(bm: BuildingMOTIF):
     with pytest.raises(FileNotFoundError):
-        Library.from_directory("no/such/directory")
+        Library.from_directory("no/such/directory", store=bm)
 
 
 def test_library_load_without_arguments_raises_value_error(bm: BuildingMOTIF):
     with pytest.raises(ValueError):
-        Library.load()
+        Library.load(store=bm)
 
 
 def test_property_shape_without_a_path_raises_value_error(bm: BuildingMOTIF):
@@ -66,18 +66,18 @@ def test_these_are_all_still_exceptions(bm: BuildingMOTIF):
     """Narrowing the types must not break existing `except Exception:`
     handlers -- ValueError and FileNotFoundError are both Exceptions."""
     with pytest.raises(Exception):
-        Model.load()
+        Model.load(store=bm)
     with pytest.raises(Exception):
-        Library.load()
+        Library.load(store=bm)
     with pytest.raises(Exception):
-        Library.from_directory("no/such/directory")
+        Library.from_directory("no/such/directory", store=bm)
 
 
 # -- the "default" sentinel (API-CLEANUP #13) ----------------------------
 
 
 def _model_with_shapes(bm: BuildingMOTIF) -> Model:
-    model = Model.create("urn:bldg/")
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(
         Graph().parse(
             data="@prefix ex: <http://ex/> .\n<urn:bldg/x> a ex:Foo .", format="turtle"
@@ -111,7 +111,7 @@ def test_compiled_model_still_accepts_the_legacy_default_string(bm: BuildingMOTI
 
 
 def _two_templates(bm: BuildingMOTIF):
-    lib = Library.from_directory("tests/unit/fixtures/templates")
+    lib = Library.from_directory("tests/unit/fixtures/templates", store=bm)
     return lib.get_template_by_name("zone"), lib.get_template_by_name("vav")
 
 

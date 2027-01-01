@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from functools import cached_property
 from itertools import product
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -20,7 +19,7 @@ from buildingmotif.shacl import (
     normalize_shacl_engine,
     require_shifty,
 )
-from buildingmotif.utils import copy_graph
+from buildingmotif.utils import combine_graphs, copy_graph
 
 if TYPE_CHECKING:
     from buildingmotif.dataclasses.algebraic_validation import RepairConfig
@@ -48,7 +47,7 @@ class CompiledModel:
     ):
         """
         :param shacl_engine: the engine this model was compiled with. None
-            (the default) inherits the active BuildingMOTIF's engine. The
+            (the default) inherits the model store's engine. The
             string ``"default"`` is still accepted for that, but None is the
             sentinel the rest of the codebase uses -- ``Model.compile`` and
             ``Model.validate`` both already take ``Optional[str]``.
@@ -65,7 +64,7 @@ class CompiledModel:
         self.manifest = manifest
         self.shacl_engine = (
             self.model._default_engine
-            # "default" is the legacy spelling of "inherit from the singleton"
+            # "default" is the legacy spelling of "inherit from the model store"
             if (shacl_engine is None or shacl_engine == "default")
             else normalize_shacl_engine(shacl_engine)
         )
@@ -73,12 +72,18 @@ class CompiledModel:
         # graph handed to us here is already compiled
         self._compiled_graph = compiled_graph
 
-    @cached_property
-    def graph(self) -> rdflib.Graph:
-        g = copy_graph(self._compiled_graph)
-        for shape_collection in self.shape_collections:
-            g += shape_collection.graph
-        return g
+        self.asserted = copy_graph(model.graph)
+        self.shapes = combine_graphs(*(sc.graph for sc in shape_collections))
+
+    @property
+    def inferred(self) -> rdflib.Graph:
+        """Compiled facts beyond the input assertions."""
+        return self._compiled_graph - self.asserted
+
+    @property
+    def union(self) -> rdflib.Graph:
+        """A fresh graph containing data, consequences and library shapes."""
+        return self._compiled_graph + self.shapes
 
     def add_graph(self, graph: rdflib.Graph) -> None:
         """Add the given graph to this compiled model snapshot.
@@ -87,7 +92,7 @@ class CompiledModel:
         :type graph: rdflib.Graph
         """
         self._compiled_graph += graph
-        self.__dict__.pop("graph", None)
+        self.asserted += graph
 
     def validate_model_against_shapes(
         self,
@@ -130,7 +135,7 @@ class CompiledModel:
         )
         # skolemize the shape graph so we have consistent identifiers across
         # validation through the interpretation of the validation report
-        ontology_graph = self.graph.skolemize()
+        ontology_graph = self.union.skolemize()
         backend = get_shacl_backend(self.shacl_engine)
 
         for shape_uri in shapes_to_test:
@@ -347,7 +352,7 @@ class CompiledModel:
             shape_graph += sc.graph
 
         return shifty.shape_map(
-            self.graph,
+            self.union,
             _shifty_shapes_input(shape_graph),
             name_path=name_path,
             value_paths=value_paths,

@@ -101,11 +101,11 @@ from buildingmotif.dataclasses import Library, Model
 bm = BuildingMOTIF("sqlite://")   # tables are created automatically
 
 # Load the ontology + shapes you need (see ontology_imports.md for owl:imports).
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
-shapes_lib = Library.from_ontology("path/to/my_shapes.ttl")  # or inline graph
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
+shapes_lib = Library.from_ontology("path/to/my_shapes.ttl", store=bm)  # or inline graph
 
 # Load (or create) the model.
-model = Model.from_file("path/to/model.ttl")
+model = Model.from_file("path/to/model.ttl", store=bm)
 
 ctx = model.validate(
     [shapes_lib.get_shape_collection()],
@@ -258,8 +258,7 @@ print(run.conforms)     # would this actually fix the model?
 print(ctx.conforms)     # still False -- preview is pure
 ```
 
-Use it to choose between proposals. `proposal.apply()` / `.advance()` are for when you
-have already chosen.
+For a model with the same manifest, compare proposals with `model.analyze().evaluate(proposal.patch)` and apply the selected patch to a fork using `proposal.patch.apply(model)`.
 
 ### Severity filtering
 
@@ -365,7 +364,7 @@ infer `brick:connectedTo` between two points? — without running a full validat
 
 ```python
 compiled = model.compile([brick.get_shape_collection()])
-g = compiled.graph
+g = compiled.union
 # ask a question of the inferred graph directly
 ask = g.query(
     "ASK { <urn:bldg/vav1> brick:hasPoint ?t . ?t a brick:Temperature_Sensor }"
@@ -384,7 +383,7 @@ A `Library` holds **templates** (YAML-defined or decompiled from shapes) and a *
 collection** (the RDF graph the templates/shapes live in). Two views:
 
 ```python
-lib = Library.from_directory("/path/to/library")   # or ontology_graph=..., name=...
+lib = Library.from_directory("/path/to/library", store=bm)   # or ontology_graph=..., name=...
 
 # Templates in the library:
 for t in lib.get_templates():
@@ -462,11 +461,11 @@ from buildingmotif.namespaces import SH
 bm = BuildingMOTIF("sqlite://")   # tables are created automatically
 
 # 1. Load ontologies + the application's shapes.
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
-app_shapes = Library.from_ontology("my_app_requirements.ttl")
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
+app_shapes = Library.from_ontology("my_app_requirements.ttl", store=bm)
 
 # 2. Load the model.
-model = Model.from_file("building.ttl")
+model = Model.from_file("building.ttl", store=bm)
 
 # 3. Validate against the app's shapes (NOT the manifest — see below).
 ctx = model.validate(

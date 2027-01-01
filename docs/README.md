@@ -1,5 +1,7 @@
 # BuildingMOTIF
 
+> **v2 storage change**  Pass `store=bm` for database operations. Read the [migration guide](guides/v2-migration.md) before upgrading.
+
 [![codecov](https://codecov.io/gh/NatLabRockies/BuildingMOTIF/branch/main/graph/badge.svg?token=HAFSYH45NX)](https://codecov.io/gh/NatLabRockies/BuildingMOTIF)
 [![Documentation Status](https://readthedocs.org/projects/buildingmotif/badge/?version=latest)](https://buildingmotif.readthedocs.io/en/latest/?badge=latest)
 ![PyPI](https://img.shields.io/pypi/v/buildingmotif)

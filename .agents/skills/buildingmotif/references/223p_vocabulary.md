@@ -39,7 +39,7 @@ you need your own copy of the ontology; download the current version from
 from buildingmotif.dataclasses import Library
 from buildingmotif.namespaces import S223, bind_prefixes  # S223 is already defined for you
 
-s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False)
+s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False, store=bm)
 s223_graph = s223.get_shape_collection().graph
 ```
 

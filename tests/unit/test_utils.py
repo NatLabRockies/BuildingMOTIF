@@ -211,12 +211,12 @@ def test_inline_sh_and(bm: BuildingMOTIF, shacl_engine):
     :x a :shape1, brick:Class2 .
     """
     )
-    model = Model.create(MODEL)
+    model = Model.create(MODEL, store=bm)
     model.add_graph(data)
 
     new_sg = rewrite_shape_graph(sg)
 
-    sc = ShapeCollection.create()
+    sc = ShapeCollection.create(store=bm)
     sc.add_graph(new_sg)
 
     ctx = model.validate([sc])
@@ -283,12 +283,12 @@ def test_inline_sh_node(bm: BuildingMOTIF, shacl_engine):
     :x a :shape1, brick:Class2 .
     """
     )
-    model = Model.create(MODEL)
+    model = Model.create(MODEL, store=bm)
     model.add_graph(data)
 
     new_sg = rewrite_shape_graph(sg)
 
-    sc = ShapeCollection.create()
+    sc = ShapeCollection.create(store=bm)
     sc.add_graph(new_sg)
 
     ctx = model.validate([sc])
@@ -344,25 +344,16 @@ def test_shacl_helpers_validate_engine_choice():
 
 
 def test_building_motif_validates_shacl_engine():
-    assert BuildingMOTIF("sqlite://").shacl_engine == "pyshifty"
-    BuildingMOTIF.clean()
-
-    assert (
-        BuildingMOTIF("sqlite://", shacl_engine="pyshifty").shacl_engine == "pyshifty"
-    )
-    BuildingMOTIF.clean()
-
-    assert BuildingMOTIF("sqlite://", shacl_engine="shifty").shacl_engine == "pyshifty"
-    BuildingMOTIF.clean()
+    for engine in (None, "pyshifty", "shifty"):
+        with BuildingMOTIF("sqlite://", shacl_engine=engine) as bm:
+            assert bm.shacl_engine == "pyshifty"
 
     with pytest.raises(ValueError, match="Unsupported SHACL engine"):
         BuildingMOTIF("sqlite://", shacl_engine="bad-engine")
-    BuildingMOTIF.clean()
 
-    bm = BuildingMOTIF("sqlite://")
-    with pytest.raises(ValueError, match="Unsupported SHACL engine"):
-        bm.shacl_engine = "bad-engine"
-    BuildingMOTIF.clean()
+    with BuildingMOTIF("sqlite://") as bm:
+        with pytest.raises(ValueError, match="Unsupported SHACL engine"):
+            bm.shacl_engine = "bad-engine"
 
 
 def test_pyshifty_validate_dispatches_to_shifty_module(monkeypatch):
@@ -501,7 +492,7 @@ def test_hash(bm: BuildingMOTIF):
 
     graph.add((MODEL["a"], A, BRICK["AHU"]))
 
-    model = Model.create(MODEL)
+    model = Model.create(MODEL, store=bm)
     model.add_graph(graph)
     before_hash = graph_hash(model.graph)
 
@@ -541,8 +532,8 @@ def test_strip_param():
 
 def test_guarantee_unique_template_name(bm):
     # make new library
-    lib = Library.create("test")
-    other_lib = Library.create("other_test")
+    lib = Library.create("test", store=bm)
+    other_lib = Library.create("other_test", store=bm)
     # add a template
     lib.create_template("test_template", None)
     other_lib.create_template("other_template", None)

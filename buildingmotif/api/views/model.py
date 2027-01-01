@@ -54,7 +54,7 @@ def get_model_graph(models_id: int) -> Graph:
     :rtype: rdflib.Graph
     """
     try:
-        model = Model.load(models_id)
+        model = Model.load(models_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {models_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -73,7 +73,7 @@ def get_target_nodes(models_id: int) -> Graph:
     :rtype: rdflib.Graph
     """
     try:
-        model = Model.load(models_id)
+        model = Model.load(models_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {models_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -109,7 +109,7 @@ def create_model() -> flask.Response:
         return {"message": "must give name"}, status.HTTP_400_BAD_REQUEST
 
     try:
-        model = Model.create(name, description)
+        model = Model.create(name, description, store=current_app.building_motif)
     except ValueError:
         return {
             "message": f"{name} does not look like a valid URI, "
@@ -135,7 +135,7 @@ def update_model_graph(models_id: int) -> flask.Response:
     :rtype: rdflib.Graph
     """
     try:
-        model = Model.load(models_id)
+        model = Model.load(models_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {models_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -165,7 +165,7 @@ def update_model_graph(models_id: int) -> flask.Response:
 def validate_model(models_id: int) -> flask.Response:
     # get model
     try:
-        model = Model.load(models_id)
+        model = Model.load(models_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {models_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -199,7 +199,9 @@ def validate_model(models_id: int) -> flask.Response:
         nonexistent_libraries = []
         for library_id in body.get("library_ids", []):
             try:
-                shape_collection = Library.load(library_id).get_shape_collection()
+                shape_collection = Library.load(
+                    library_id, store=current_app.building_motif
+                ).get_shape_collection()
                 shape_collections.append(shape_collection)
             except LibraryNotFound:
                 nonexistent_libraries.append(library_id)
@@ -230,7 +232,7 @@ def validate_model(models_id: int) -> flask.Response:
 def validate_shape(models_id: int) -> flask.Response:
     # get model
     try:
-        model = Model.load(models_id)
+        model = Model.load(models_id, store=current_app.building_motif)
     except ModelNotFound:
         return {"message": f"ID: {models_id}"}, status.HTTP_404_NOT_FOUND
 
@@ -253,7 +255,9 @@ def validate_shape(models_id: int) -> flask.Response:
     nonexistent_shape_collections = []
     for shape_collection_id in body.get("shape_collection_ids", []):
         try:
-            shape_collection = ShapeCollection.load(shape_collection_id)
+            shape_collection = ShapeCollection.load(
+                shape_collection_id, store=current_app.building_motif
+            )
             shape_collections.append(shape_collection)
         except ShapeCollectionNotFound:
             nonexistent_shape_collections.append(shape_collection_id)

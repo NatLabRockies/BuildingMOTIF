@@ -14,12 +14,16 @@ from tests.unit.helpers import shapes_as_library
 
 
 def test_validate(clean_building_motif_topquadrant):
-    model = Model.from_file("tests/unit/fixtures/compilation/brick_model.ttl")
+    model = Model.from_file(
+        "tests/unit/fixtures/compilation/brick_model.ttl",
+        store=clean_building_motif_topquadrant,
+    )
     brick = Library.from_ontology(
-        "tests/unit/fixtures/Brick.ttl"
+        "tests/unit/fixtures/Brick.ttl", store=clean_building_motif_topquadrant
     ).get_shape_collection()
     shape_collection = Library.from_ontology(
-        "tests/unit/fixtures/compilation/shapes.ttl"
+        "tests/unit/fixtures/compilation/shapes.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     compiled_model = model.compile([shape_collection, brick])
 
@@ -34,28 +38,36 @@ def test_validate(clean_building_motif_topquadrant):
 
 
 def test_compiled_model_compilation(clean_building_motif_topquadrant):
-    model = Model.from_file("tests/unit/fixtures/compilation/s223_model.ttl")
+    model = Model.from_file(
+        "tests/unit/fixtures/compilation/s223_model.ttl",
+        store=clean_building_motif_topquadrant,
+    )
     s223 = Library.from_ontology(
-        "libraries/ashrae/223p/ontology/223p.ttl"
+        "libraries/ashrae/223p/ontology/223p.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     compiled_model = model.compile([s223])
 
     # check that pt1:DumbSwitch has a connectedTo relationship to pt2:Luminaire
-    res = compiled_model.graph.query(
+    res = compiled_model.union.query(
         """ASK {
         <http://data.ashrae.org/standard223/1.0/data/patterns-scenario3#ElectricBreaker_1> <http://data.ashrae.org/standard223#connectedTo> <http://data.ashrae.org/standard223/1.0/data/patterns-scenario3#Luminaire> .
     }"""
     )
-    compiled_model.graph.serialize("/tmp/compiled_model.ttl", format="turtle")
+    compiled_model.union.serialize("/tmp/compiled_model.ttl", format="turtle")
     assert bool(
         res
     ), "DumbSwitch is not connectedTo Luminaire, so s223 inference did not run to completion"
 
 
 def test_add_graph_updates_compiled_model_graph(clean_building_motif_topquadrant):
-    model = Model.from_file("tests/unit/fixtures/compilation/brick_model.ttl")
+    model = Model.from_file(
+        "tests/unit/fixtures/compilation/brick_model.ttl",
+        store=clean_building_motif_topquadrant,
+    )
     shape_collection = Library.from_ontology(
-        "tests/unit/fixtures/compilation/shapes.ttl"
+        "tests/unit/fixtures/compilation/shapes.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     compiled_model = model.compile([shape_collection])
 
@@ -67,15 +79,19 @@ def test_add_graph_updates_compiled_model_graph(clean_building_motif_topquadrant
     )
     extra.add(triple)
 
-    assert triple not in compiled_model.graph
+    assert triple not in compiled_model.union
     compiled_model.add_graph(extra)
-    assert triple in compiled_model.graph
+    assert triple in compiled_model.union
 
 
 def test_defining_shape_collection(clean_building_motif_topquadrant):
-    model = Model.from_file("tests/unit/fixtures/compilation/brick_model.ttl")
+    model = Model.from_file(
+        "tests/unit/fixtures/compilation/brick_model.ttl",
+        store=clean_building_motif_topquadrant,
+    )
     shape_collection = Library.from_ontology(
-        "tests/unit/fixtures/compilation/shapes.ttl"
+        "tests/unit/fixtures/compilation/shapes.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     compiled_model = model.compile([shape_collection])
 
@@ -94,12 +110,17 @@ def test_defining_shape_collection(clean_building_motif_topquadrant):
 
 
 def test_shape_to_table(clean_building_motif_topquadrant):
-    model = Model.from_file("tests/unit/fixtures/compilation/brick_model.ttl")
+    model = Model.from_file(
+        "tests/unit/fixtures/compilation/brick_model.ttl",
+        store=clean_building_motif_topquadrant,
+    )
     brick = Library.from_ontology(
-        "https://brickschema.org/schema/1.4/Brick.ttl"
+        "https://brickschema.org/schema/1.4/Brick.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     shape_collection = Library.from_ontology(
-        "tests/unit/fixtures/compilation/shapes.ttl"
+        "tests/unit/fixtures/compilation/shapes.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     compiled_model = model.compile([shape_collection, brick])
 
@@ -132,8 +153,10 @@ def test_shape_to_table_empty_result_preserves_columns(clean_building_motif):
         """,
         format="turtle",
     )
-    shape_collection = Library.from_ontology(shape_graph).get_shape_collection()
-    model = Model.create("urn:model/")
+    shape_collection = Library.from_ontology(
+        shape_graph, store=clean_building_motif
+    ).get_shape_collection()
+    model = Model.create("urn:model/", store=clean_building_motif)
     compiled_model = model.compile([shape_collection])
 
     df = compiled_model.shape_to_df(URIRef("urn:ex/shape"))
@@ -148,7 +171,7 @@ def test_shape_to_table_empty_result_preserves_columns(clean_building_motif):
 def test_pyshifty_validate_uses_algebraic_context_for_sparql_ask_validator(
     clean_building_motif, monkeypatch
 ):
-    model = Model.create("urn:model/")
+    model = Model.create("urn:model/", store=clean_building_motif)
     compiled_model = CompiledModel(model, [], Graph(), shacl_engine="pyshifty")
     data_graph = Graph()
     shape_graph = Graph()
@@ -204,7 +227,7 @@ def test_pyshifty_validate_uses_algebraic_context_for_sparql_ask_validator(
 def test_repair_libraries_warns_and_uses_legacy_context_for_non_pyshifty(
     clean_building_motif, monkeypatch
 ):
-    model = Model.create("urn:model/")
+    model = Model.create("urn:model/", store=clean_building_motif)
     compiled_model = CompiledModel(model, [], Graph(), shacl_engine="pyshacl")
     report_graph = Graph()
     calls = []
@@ -231,7 +254,7 @@ def test_repair_libraries_warns_and_uses_legacy_context_for_non_pyshifty(
 def test_repair_config_warns_for_non_pyshifty(clean_building_motif, monkeypatch):
     """repair_config is a pyshifty-only knob, so it warns on other engines even
     when no repair_libraries are passed."""
-    model = Model.create("urn:model/")
+    model = Model.create("urn:model/", store=clean_building_motif)
     compiled_model = CompiledModel(model, [], Graph(), shacl_engine="pyshacl")
     report_graph = Graph()
 
@@ -251,12 +274,17 @@ def test_repair_config_warns_for_non_pyshifty(clean_building_motif, monkeypatch)
 
 
 def test_shape_to_df(clean_building_motif_topquadrant):
-    model = Model.from_file("tests/unit/fixtures/compilation/brick_model.ttl")
+    model = Model.from_file(
+        "tests/unit/fixtures/compilation/brick_model.ttl",
+        store=clean_building_motif_topquadrant,
+    )
     brick = Library.from_ontology(
-        "https://brickschema.org/schema/1.4/Brick.ttl"
+        "https://brickschema.org/schema/1.4/Brick.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     shape_collection = Library.from_ontology(
-        "tests/unit/fixtures/compilation/shapes.ttl"
+        "tests/unit/fixtures/compilation/shapes.ttl",
+        store=clean_building_motif_topquadrant,
     ).get_shape_collection()
     compiled_model = model.compile([shape_collection, brick])
 
@@ -296,13 +324,13 @@ def test_validate_model_against_shapes_matches_the_engine(bm: BuildingMOTIF):
         """,
         format="turtle",
     )
-    model = Model.create("urn:bldg/")
+    model = Model.create("urn:bldg/", store=bm)
     model.add_graph(
         Graph().parse(
             data="@prefix ex: <http://ex/> .\n<urn:bldg/x> a ex:Foo .", format="turtle"
         )
     )
-    model.manifest.add(shapes_as_library(shapes))
+    model.manifest.add(shapes_as_library(shapes, store=bm))
 
     for engine, expected in (
         ("pyshifty", AlgebraicValidationContext),
@@ -353,8 +381,10 @@ def test_shape_map_reports_conformance_and_cardinality(clean_building_motif):
         """,
         format="turtle",
     )
-    shape_collection = Library.from_ontology(shape_graph).get_shape_collection()
-    model = Model.create("urn:model/")
+    shape_collection = Library.from_ontology(
+        shape_graph, store=clean_building_motif
+    ).get_shape_collection()
+    model = Model.create("urn:model/", store=clean_building_motif)
     model.add_graph(
         Graph().parse(
             data="""
@@ -424,8 +454,10 @@ def test_shape_to_df_names_a_single_slot_shape(clean_building_motif):
         """,
         format="turtle",
     )
-    shape_collection = Library.from_ontology(shape_graph).get_shape_collection()
-    model = Model.create("urn:model/")
+    shape_collection = Library.from_ontology(
+        shape_graph, store=clean_building_motif
+    ).get_shape_collection()
+    model = Model.create("urn:model/", store=clean_building_motif)
     model.add_graph(
         Graph().parse(
             data="""
@@ -461,8 +493,10 @@ def test_shape_to_df_preserves_a_single_class_cardinality_slot(clean_building_mo
         """,
         format="turtle",
     )
-    shape_collection = Library.from_ontology(shape_graph).get_shape_collection()
-    model = Model.create("urn:model/")
+    shape_collection = Library.from_ontology(
+        shape_graph, store=clean_building_motif
+    ).get_shape_collection()
+    model = Model.create("urn:model/", store=clean_building_motif)
     model.add_graph(
         Graph().parse(
             data="""
@@ -506,8 +540,10 @@ def test_class_cardinality_slot_reports_rejected_values(clean_building_motif):
         """,
         format="turtle",
     )
-    shape_collection = Library.from_ontology(shape_graph).get_shape_collection()
-    model = Model.create("urn:model/")
+    shape_collection = Library.from_ontology(
+        shape_graph, store=clean_building_motif
+    ).get_shape_collection()
+    model = Model.create("urn:model/", store=clean_building_motif)
     model.add_graph(
         Graph().parse(
             data="""

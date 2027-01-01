@@ -92,8 +92,8 @@ WATR = Namespace("https://watermetadata.org/ontology/watr#")
 
 # Keep subsequent construction/validation inside this context.
 with BuildingMOTIF("sqlite:///water-model.db") as bm:
-    s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False)
-    watr = Library.from_ontology("path/to/watr-0.3.rc2.ttl", run_shacl_inference=False)
+    s223 = Library.from_ontology("path/to/223p.ttl", run_shacl_inference=False, store=bm)
+    watr = Library.from_ontology("path/to/watr-0.3.rc2.ttl", run_shacl_inference=False, store=bm)
     watr_graph = watr.get_shape_collection().graph
     # Resolve using the IRI declared by the selected document, not its download URL.
     closure, imported_names = bm.ontology_environment.closure_copy(

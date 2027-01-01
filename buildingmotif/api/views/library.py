@@ -53,7 +53,9 @@ def get_all_shapes() -> flask.Response:
 
     db_libs = current_app.building_motif.table_connection.get_all_db_libraries()
     for db_lib in db_libs:
-        shape_collection = ShapeCollection.load(db_lib.shape_collection.id)
+        shape_collection = ShapeCollection.load(
+            db_lib.shape_collection.id, store=current_app.building_motif
+        )
         for dt in definition_types:
             results[dt] += [
                 {

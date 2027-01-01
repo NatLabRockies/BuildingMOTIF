@@ -99,12 +99,12 @@ without pulling QUDT).
 
 ```python
 # Default: fetches imports (uses bm.ontology_fetch_imports, which is True by default).
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False)
+brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
 
 # Skip import fetching — load exactly this file. Faster, and fine when you only need the
 # class templates (template decompilation doesn't need the QUDT/REC closure).
 brick = Library.from_ontology("brick/Brick.ttl",
-                     run_shacl_inference=False, fetch_imports=False)
+                     run_shacl_inference=False, fetch_imports=False, store=bm)
 ```
 
 `fetch_imports=None` (the default) inherits `bm.ontology_fetch_imports`. Pass an explicit
