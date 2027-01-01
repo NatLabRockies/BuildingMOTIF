@@ -59,6 +59,7 @@ from buildingmotif.utils import copy_graph, replace_nodes
 
 if TYPE_CHECKING:
     from buildingmotif.dataclasses import Library, Model, ShapeCollection, Template
+    from buildingmotif.dataclasses.patch import Patch, _Context
     from buildingmotif.prepared import PreparedValidation
 
 logger = logging.getLogger(__name__)
@@ -365,7 +366,7 @@ def _obligation_path(
     if not isinstance(term, str) or not term:
         return None, None
     text = term.strip()
-    if text.startswith("<") and text.endswith(">"):
+    if re.fullmatch(r"<[^<>]+>", text):
         node = _engine_term_to_node(text)
         if node is not None:
             return node, None
@@ -757,6 +758,18 @@ class RepairProposal:
     # do not make the caller fetch it and hand it back. Excluded from equality
     # and repr: it is provenance, not part of the proposal's identity.
     _session: Optional[object] = field(default=None, repr=False, compare=False)
+
+    _context: Optional["_Context"] = field(default=None, repr=False, compare=False)
+    _scope: Optional[object] = field(default=None, repr=False, compare=False)
+
+    @property
+    def patch(self) -> "Patch":
+        """An independent edit. Provenance and gate verdict stay on the proposal."""
+        from buildingmotif.dataclasses.patch import Patch
+
+        return Patch(
+            self.additions, self.deletions, _context=self._context, _scope=self._scope
+        )
 
     @property
     def is_sound(self) -> bool:

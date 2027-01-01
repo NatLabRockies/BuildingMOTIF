@@ -184,3 +184,8 @@ def test_explicit_inference_keeps_brick_inverse_axioms():
     inverse = (EX.point, BRICK.isPointOf, EX.pump)
     assert inverse in model.infer().inferred
     assert inverse in prepare(manifest=model.manifest).infer(model.graph).inferred
+    candidate = model.fork()
+    candidate.graph.remove((EX.pump, BRICK.hasPoint, EX.point))
+    trial = model.analyze().evaluate(model.diff(candidate))
+    assert inverse in trial.inferred_delta.remove
+    assert inverse not in trial.asserted_delta.remove

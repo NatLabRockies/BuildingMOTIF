@@ -15,10 +15,12 @@ from buildingmotif.utils import Triple, copy_graph
 
 if TYPE_CHECKING:
     from buildingmotif import BuildingMOTIF
+    from buildingmotif.analysis import Analysis
     from buildingmotif.dataclasses.algebraic_validation import RepairConfig
     from buildingmotif.dataclasses.compiled_model import CompiledModel
     from buildingmotif.dataclasses.library import Library
     from buildingmotif.dataclasses.manifest import LibraryRef, Manifest
+    from buildingmotif.dataclasses.patch import Patch
     from buildingmotif.prepared import InferenceResult
 
 
@@ -40,6 +42,8 @@ class Model:
     _graph: rdflib.Graph = field(compare=False)
     _bm: Optional["BuildingMOTIF"] = field(compare=False)
     _manifest_id: Optional[int]
+    # Shared only by forks. RDF blank node labels are local to this family.
+    _scope: object = field(default_factory=object, compare=False, repr=False)
 
     @classmethod
     def create(
@@ -257,6 +261,61 @@ class Model:
     @property
     def _default_engine(self) -> str:
         return self._bm.shacl_engine if self._bm is not None else DEFAULT_SHACL_ENGINE
+
+    def fork(self) -> "Model":
+        """Copy this model and its loaded libraries without allocating stored IDs.
+
+        Stored template dependencies are inlined into independent definitions.
+        """
+        from buildingmotif.dataclasses.library import Library
+
+        fork = Model(
+            None,
+            self.name,
+            self.description,
+            copy_graph(self.graph),
+            None,
+            None,
+            self._scope,
+        )
+        for source in self.manifest._loaded_libraries():
+            lib = Library.in_memory(source.name, source.get_shape_collection().graph)
+            for template in source.get_templates():
+                if template.get_dependencies():
+                    template = template.inline_dependencies()
+                lib.create_template(
+                    template.name, template.body, template.optional_args
+                )
+            fork.manifest.add(lib)
+        return fork
+
+    def diff(self, other: "Model") -> "Patch":
+        """Return the assertion edits from this snapshot to another."""
+        from buildingmotif.dataclasses.patch import Patch, _Context
+
+        context = _Context.capture(self)
+        context.check(_Context.capture(other))
+        if self._scope is not other._scope and any(
+            isinstance(node, rdflib.BNode)
+            for graph in (self.graph, other.graph)
+            for triple in graph
+            for node in triple
+        ):
+            raise ValueError("Blank nodes require related model snapshots")
+        return Patch(
+            other.graph - self.graph,
+            self.graph - other.graph,
+            _context=context,
+            _scope=self._scope,
+        )
+
+    def analyze(self, *, error_on_missing_imports: bool = True) -> "Analysis":
+        """Snapshot assertions and libraries for repeated pyshifty trials."""
+        from buildingmotif.analysis import Analysis
+
+        if self._default_engine != "pyshifty":
+            raise ValueError("Model.analyze requires the pyshifty backend")
+        return Analysis(self, error_on_missing_imports=error_on_missing_imports)
 
     def infer(self, *, error_on_missing_imports: bool = True) -> "InferenceResult":
         """Run pyshifty inference using the manifest, or embedded rules if empty."""

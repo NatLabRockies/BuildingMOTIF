@@ -102,3 +102,86 @@ Explicit inference keeps Brick inverse axioms. A rule can therefore derive
 `brick:isPointOf` from an asserted `brick:hasPoint`. Validation retains its
 existing normalization for point templates. Validate the assertions directly
 to avoid promoting inferred relationships into asserted data.
+
+## Compare edits without saving
+
+A fork is an ordinary in-memory Model. It copies assertions, blank nodes,
+description and loaded libraries, including their templates. Forking a stored
+model inlines template dependencies and allocates no stored IDs. Load any
+missing manifest members before taking a snapshot.
+
+```python
+from rdflib import Graph, Literal, Namespace, RDF
+from buildingmotif import Patch
+from buildingmotif.dataclasses import Library, Model
+
+ex = Namespace("urn:device:")
+rules = Graph().parse(
+    data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix ex: <urn:device:> .
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:DeviceShape a sh:NodeShape ; sh:targetClass ex:Device ;
+        sh:property [ sh:path ex:name ; sh:minCount 1 ; sh:datatype xsd:string ] .
+    """,
+    format="turtle",
+)
+equipment = Library.in_memory("equipment", rules)
+model = Model.create(ex.plant, in_memory=True)
+model.manifest.add(equipment)
+model.add_triples((ex.pump, RDF.type, ex.Device))
+
+base = model.analyze()
+candidate = model.fork()
+candidate.add_triples((ex.pump, ex.name, Literal("Pump")))
+change = model.diff(candidate)
+good = base.evaluate(change)
+assert good.conforms and good.is_sound and good.is_progress
+assert set(change.apply(model).graph) == set(candidate.graph)
+
+bad = base.evaluate(Patch(add=Graph().add((ex.pump, ex.name, Literal(42)))))
+assert bad.is_progress and not bad.is_sound
+assert len(bad.resolved) == len(bad.introduced) == 1
+assert not base.report.conforms
+```
+
+Each evaluation starts from the original assertions and reruns inference
+and validation. With a nonempty manifest, all trials reuse one prepared
+validator. With no shapes in the manifest, pyshifty reads shapes from each
+data graph. Import checks are strict by default. Use
+`model.analyze(error_on_missing_imports=False)` only for intentionally
+partial closures. Missing imports produce warnings. A missing member
+library still prevents a snapshot.
+
+- `asserted_delta.add` and `.remove` contain the effective edits.
+  `noops` records redundant additions and absent removals. A triple on
+  both sides of a patch raises an error.
+- `inferred_delta` compares the derived-only sets. Asserting a previously
+  inferred fact removes it from that set while retaining it in the closure.
+- `resolved`, `introduced` and `remaining` count individual reasons,
+  including duplicates. A simple predicate is in `finding.path`. A compound
+  path is in `finding.path_expression`. `trial.report` contains all findings
+  after the change.
+- A diff pins the model URI, manifest membership, library triples and prefix
+  bindings. Start a new comparison after changing them. Use a fork and diff
+  when referencing existing blank nodes. Independently parsed graphs have
+  separate blank-node scopes.
+
+Repair uses the same evaluation path. The witness is available only when
+pyshifty can align a unique repair failure to the finding.
+
+```python
+issue = base.report.findings[0]
+witness = base.explain(issue)
+if witness is not None:
+    for proposal in base.repairs(issue, templates=equipment, limit=3):
+        if proposal.is_blocked:
+            continue
+        trial = base.evaluate(proposal.patch)
+        print(proposal.origin, trial.resolved, trial.introduced)
+```
+
+Template guidance is optional. The proposal retains its origin and native
+gate verdict. A successful trial establishes conformance under the selected
+rules. Check the source evidence before choosing an edit. Neither evaluation
+nor applying a patch publishes a change.

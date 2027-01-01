@@ -369,6 +369,20 @@ class Manifest:
         self.clear()
         self.add(libraries, resolve=resolve, import_depth=import_depth)
 
+    def _loaded_libraries(self) -> List[Library]:
+        """Read existing members without fetching or installing missing ones."""
+        if self._model._bm is None:
+            return self.resolve()
+        libraries = []
+        for name in self.library_names:
+            try:
+                libraries.append(Library.by_name(name))
+            except LibraryNotFound as exc:
+                raise ManifestLibraryNotFound(
+                    name, "Load it before taking a snapshot."
+                ) from exc
+        return libraries
+
     def resolve(self, error_on_missing: bool = True) -> List[Library]:
         """The member libraries, loading any that are not yet loaded.
 
