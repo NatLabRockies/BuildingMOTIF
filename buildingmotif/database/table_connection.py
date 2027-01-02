@@ -468,7 +468,7 @@ class TableConnection:
         """Get a template's dependencies and its arguments.
 
         If you don't need the arguments, consider using
-        :py:method:`dataclasses.template.get_dependencies`.
+        :py:meth:`~buildingmotif.dataclasses.template.Template.get_dependencies`.
 
         :param id: template id
         :type id: int
@@ -596,20 +596,14 @@ class TableConnection:
 
     @lru_cache(maxsize=128)
     def check_template_dependency_relationship(self, dep: DBTemplateDependency):
-        """Verify that the dependency between two templates is well-formed. This involves
-        a series of checks:
-        - existence of the dependent and dependency templates is performed during the
-        :py:method:`database.template_connection.`add_template_dependency_preliminary` method
-        - the args keys appear in the dependency, or recursively in a template that is a dependency
-        of the named dependency
-        - the args values appear in the dependent template
-        - there is a 'name' parameter in the dependent template
+        """Check the parameter bindings between two templates.
 
-        :param dep: the dependency object to check
-        :type dep: DepsAssociation
-        :raises ValueError: if all dependee required_params not in args
-        :raises ValueError: if dependant and dependency template don't share a
-            library
+        Keys in ``dep.args`` name parameters of the dependency. Values must
+        name parameters of the dependent template. Both parameter sets
+        include nested dependencies.
+
+        :param dep: The dependency to check.
+        :raises ValueError: A binding names a parameter outside its template.
         """
         template_id = dep.template_id
         args = dep.args

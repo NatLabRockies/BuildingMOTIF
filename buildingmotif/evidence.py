@@ -39,7 +39,7 @@ class EvidenceRef:
         return json.loads(self._locator)
 
     def to_dict(self) -> dict[str, Any]:
-        """Round-trip with EvidenceRef(**data)."""
+        """Return a mapping that can be restored with ``EvidenceRef(**data)``."""
         return {
             "source_id": self.source_id,
             "version": self.version,

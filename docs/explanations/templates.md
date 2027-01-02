@@ -1,7 +1,8 @@
 # Templates
 
 Templates are reusable RDF graph fragments with named parameters. Bind values
-with `substitute()` and call `to_graph()` once the required parameters are set.
+with `template.bind(...)` to specialize a template. Call `template(...)` to
+produce an RDFLib graph.
 
 ## How to Define Templates
 
@@ -38,19 +39,19 @@ vav-cooling-only:
     - template: damper
       args: {"name": "dmp"}
     - template: https://brickschema.org/schema/Brick#HVAC_Zone
-      library: https://brickschema.org/schema/1.3/Brick
+      library: https://brickschema.org/schema/1.4/Brick
       args: {"name": "zone"}
     - template: https://brickschema.org/schema/Brick#Zone_Air_Temperature_Sensor
-      library: https://brickschema.org/schema/1.3/Brick
+      library: https://brickschema.org/schema/1.4/Brick
       args: {"name": "ztemp"}
     - template: https://brickschema.org/schema/Brick#Occupancy_Sensor
-      library: https://brickschema.org/schema/1.3/Brick
+      library: https://brickschema.org/schema/1.4/Brick
       args: {"name": "occ"}
     - template: https://brickschema.org/schema/Brick#CO2_Level_Sensor
-      library: https://brickschema.org/schema/1.3/Brick
+      library: https://brickschema.org/schema/1.4/Brick
       args: {"name": "co2"}
     - template: https://brickschema.org/schema/Brick#Discharge_Air_Temperature_Sensor
-      library: https://brickschema.org/schema/1.3/Brick
+      library: https://brickschema.org/schema/1.4/Brick
       args: {"name": "dat"}
 
 damper:
@@ -106,8 +107,10 @@ The name of the template is the IRI of the SHACL Node Shape.
 
 Dependencies can be declared explicitly in YAML or inferred from SHACL shapes.
 
-**Remember to load libraries containing dependencies before loading in libraries containing the dependents**.
-For example, it is generally recommended to import your base ontologies (Brick, ASHRAE 223P, etc) before any application libraries, as the application libraries will depend on concepts defined in the ontologies.
+For detached libraries, link external dependencies before looking up a
+template, for example `equipment.link(brick)`. For live libraries, load the
+base ontologies into the same store first. Adding a library to a model's
+[manifest](manifests.md) selects rules for reasoning independently of linking.
 
 ### Explicit Template Dependencies
 
@@ -138,7 +141,7 @@ vav-cooling-only:
     - template: damper
       args: {"name": "dmp"}
     - template: https://brickschema.org/schema/Brick#HVAC_Zone
-      library: https://brickschema.org/schema/1.3/Brick
+      library: https://brickschema.org/schema/1.4/Brick
       args: {"name": "zone"}
 ```
 
@@ -156,11 +159,9 @@ The invented parameter name for the first property shape (probably `p1`) will be
 The second dependency is on the `brick:Air_Temperature_Sensor` template which is defined in the Brick ontology.
 The `temp_sensor` parameter of the `vav_shape` template will be bound to the `name` parameter of the inferred `brick:Air_Temperature_Sensor` template.
 
-BuildingMOTIF will search all of the graphs in `owl:imports` for definitions of Node Shapes if they are not defined in the current library.
-Because `:Air_Flow_Sensor` is defined in the same graph as `vav_shape`, BuildingMOTIF can find its definition easily.
-Because `brick:Air_Temperature_Sensor` is not defined in the graph below, BuildingMOTIF searches the imported graph `https://brickschema.org/schema/1.3/Brick` for
-the definition.
-
+The local graph defines `:Air_Flow_Sensor`. A live catalog can use
+OntoEnv to find `brick:Air_Temperature_Sensor` in the imported Brick
+ontology. Detached template inference only sees the supplied graph.
 
 ```ttl
 @prefix brick: <https://brickschema.org/schema/Brick#> .
@@ -172,7 +173,7 @@ the definition.
 @prefix : <urn:shape/> .
 
 : a owl:Ontology ;
-    owl:imports <https://brickschema.org/schema/1.3/Brick> .
+    owl:imports <https://brickschema.org/schema/1.4/Brick> .
 
 :vav_shape a sh:NodeShape, owl:Class ;
     sh:targetClass brick:VAV ;
@@ -193,7 +194,7 @@ the definition.
     sh:class brick:Air_Flow_Sensor ;
     sh:property [
         sh:path brick:hasUnit ;
-        sh:hasValue unit:DEG_C ;
+        sh:hasValue unit:L-PER-SEC ;
         sh:minCount 1 ;
     ]
 .
@@ -203,9 +204,34 @@ the definition.
 (template-inline)=
 ## Template Inlining
 
-Coming soon...
+`library.get_template_by_name(name)` gives you the declared definition.
+Use `library[name]` or `template.resolve()` to expand dependencies into an
+independent template. Resolve live definitions before closing their store.
+The resulting `body` shows the merged graph and `required` lists the
+bindings still needed.
 
 (template-eval)=
 ## Template Evaluation
 
-Coming soon...
+`bind` returns a new template so you can reuse the original with different
+values. Call the specialized template with the remaining bindings. If a
+required value is missing, the call raises `IncompleteTemplateError`.
+
+```python
+from rdflib import Graph, Namespace
+from buildingmotif import Library
+from buildingmotif.namespaces import BRICK, PARAM
+
+site = Namespace("urn:site:")
+library = Library.in_memory("points")
+library.create_template(
+    "point", Graph().add((PARAM.name, BRICK.hasPoint, PARAM.sensor))
+)
+point = library["point"]
+on_ahu = point.bind(name=site.AHU1)
+assert set(on_ahu.required) == {"sensor"}
+assert (site.AHU1, BRICK.hasPoint, site.SAT) in on_ahu(sensor=site.SAT)
+```
+
+See [composing templates](../tutorials/composition.md) for combining
+definitions and comparing edits before applying them.

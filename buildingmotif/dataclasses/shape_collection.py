@@ -423,19 +423,16 @@ class ShapeCollection:
 
     def shape_to_query(self, shape: URIRef) -> str:
         """
-        This method takes a URI representing a SHACL shape as an argument and returns
-        a SPARQL query selecting the information which would be used to satisfy that
-        SHACL shape. This uses the following rules:
-        - `<shape> sh:targetClass <class>` -> `?target rdf:type/rdfs:subClassOf* <class>`
-        - `<shape> sh:property [ sh:path <path>; sh:class <class>; sh:name <name> ]` ->
-            ?target <path> ?name . ?name rdf:type/rdfs:subClassOf* <class>
-        - `<shape> sh:property [ sh:path <path>; sh:hasValue <value>]` ->
-            ?target <path> <value>
+        Translate a subset of a SHACL shape into a SPARQL SELECT query.
 
-        This is a *translation* of the shape into SPARQL, and therefore an
-        approximation of it: it covers the constructs listed above and silently
-        ignores the rest. Use it when you need a query -- to run elsewhere, to
-        show someone, to embed in a larger query.
+        - ``sh:targetClass`` selects targets via ``rdf:type/rdfs:subClassOf*``.
+        - A named property with ``sh:path`` and ``sh:class`` selects values
+          along that path and checks the class of each value.
+        - A property with ``sh:path`` and ``sh:hasValue`` requires that value
+          at the end of the path.
+
+        The query omits unsupported constraints. Use it to retrieve candidate
+        bindings or to incorporate the patterns into a larger SPARQL query.
 
         When you want the values themselves, prefer
         :meth:`~buildingmotif.dataclasses.compiled_model.CompiledModel.shape_map`,

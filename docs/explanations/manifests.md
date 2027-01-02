@@ -1,143 +1,97 @@
 # Manifests
 
-A model's **manifest** is the set of libraries that model claims to satisfy. It is what
-`model.validate()` and `model.compile()` check against when you give them nothing else,
-which makes it the standing answer to "what is this model supposed to be?".
+A model's **manifest** names the libraries that supply the rules for
+`model.validate()`, `model.infer()` and `model.compile()` by default.
+Using a template to make assertions leaves this selection unchanged.
+
+## Choose requirements in memory
+
+For example, require a point on each air handler. Use `Library.in_memory`
+to give a graph of shapes a name without an ontology declaration.
 
 ```python
-model.manifest.add(brick, g36)           # Library objects, names, or iterables
-model.manifest.remove(g36)
-model.manifest.library_names             # ['https://brickschema.org/schema/1.4/Brick']
-model.validate()                         # against exactly those libraries
+from rdflib import Graph, Namespace, RDF
+from buildingmotif import Library, Model
+from buildingmotif.namespaces import BRICK
+
+site = Namespace("urn:site:")
+shapes = Graph().parse(data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix brick: <https://brickschema.org/schema/Brick#> .
+    <urn:site:PointCheck> a sh:NodeShape ; sh:targetClass brick:AHU ;
+        sh:property [ sh:path brick:hasPoint ; sh:minCount 1 ] .
+""", format="turtle")
+controls = Library.in_memory("urn:site:controls", shapes)
+model = Model(site.building, libraries=[controls])
+model.add((site.AHU, RDF.type, BRICK.AHU))
+assert model.manifest.library_names == ["urn:site:controls"]
+assert not model.validate().conforms
+model.add((site.AHU, BRICK.hasPoint, site.SAT))
+assert model.validate().conforms
 ```
 
-## Why a set of libraries, and not a graph of shapes
+`model.manifest.graph` is a copy of the membership graph. It contains an
+`owl:Ontology` declaration and an `owl:imports` triple per member. Names
+without an IRI use the `urn:buildingmotif/library/` prefix in this graph.
+Use `model.manifest.shapes_graph()` for the combined rules. Editing either
+returned graph leaves membership unchanged.
 
-Manifests used to be a shape collection you appended to:
+## Supply imports
 
-```python
-model.get_manifest().graph += my_shapes.graph      # no longer supported
-```
+Detached models, including `store.model(uri)` snapshots, have no catalog
+lookup or network access for resolving imports. Add the library objects
+for all imported ontologies explicitly. For example, if `controls` imports
+`base`, use `model.manifest.add(controls, base)`. A name alone can refer
+to a known local library. Each name must identify one library.
 
-Shapes arrived by being *copied in*, and that one fact caused the rest:
+For a live model, pass libraries from the same open store. Adding a name
+looks first in the catalog and then in the ontology environment. A missing
+HTTP(S) ontology can be fetched when the store permits it. By default,
+`add` also records imported libraries as members. The `import_depth`
+argument controls this expansion for live models only.
 
-- **It could grow but not shrink.** Once a shape's triples were in the manifest graph,
-  removing "the G36 requirements" meant finding and deleting the right triples. There was
-  no name to subtract.
-- **It could not say where anything came from.** Two shapes with the same URI, one from a
-  library and one hand-written, were indistinguishable after the copy.
-- **It went stale.** Re-loading a library with corrected shapes left the manifest holding
-  the old copy.
-- **It could only be inspected by reading triples.** "What is this model validated
-  against?" had no cheap answer.
+| Depth | Membership added |
+|---|---|
+| `-1` (default) | The named libraries and their transitive imports |
+| `0` | The named libraries alone |
+| `1` | The named libraries and their direct imports |
 
-Naming libraries fixes all four at once. A manifest is now stored as an RDF graph
-containing an `owl:Ontology` declaration and one `owl:imports` per member, and nothing
-else:
+Removal never cascades. If you remove a library, its imports stay in the
+manifest until you remove them too. Inspect `library_names` to see the
+selection without loading any members.
 
-```turtle
-<urn:bldg/manifest> a owl:Ontology ;
-    owl:imports <https://brickschema.org/schema/1.4/Brick> ;
-    owl:imports <urn:my/site-requirements> .
-```
+## Handle missing libraries
 
-`model.manifest.graph` hands you a copy of that graph to serialize or diff. Editing the
-copy does nothing — the way to change a manifest is `add`/`remove`.
+An unknown name raises `ManifestLibraryNotFound` at addition time. Pass
+`resolve=False` to record a name before the library is available. This
+also skips import expansion. Reading `manifest.libraries` attempts to
+resolve the members. Building the shapes graph also checks for missing
+imports, which can raise `OntologyImportsNotFound`.
 
-## Shapes get in by being a library
-
-There is no back door for loose shapes, which is the point: a shape without a library has
-no name for the manifest to hold. Writing the shapes into a graph with an `owl:Ontology`
-declaration and loading it is the whole ceremony:
-
-```python
-shapes = rdflib.Graph().parse(data="""
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix sh: <http://www.w3.org/ns/shacl#> .
-<urn:my/site-requirements> a owl:Ontology .
-<urn:my/site-requirements#ahu> a sh:NodeShape ; sh:targetClass brick:AHU .
-""")
-model.manifest.add(Library.from_ontology(shapes, store=bm))
-```
-
-The library's name is the URI of that declaration, and that URI is what appears in the
-manifest graph. A library loaded from a *directory* is named after the directory, which is
-not a URI; those are carried in the graph under `urn:buildingmotif/library/<name>` and
-mapped back when read, so they can be manifest members without inventing a URL for them.
-
-## Adding a library you have not loaded
-
-`add` takes names, not just `Library` objects, and resolves a name it does not recognize:
-
-1. a library already in the database, then
-2. an ontology the ontology environment already has cached — loaded as a library, no
-   network, then
-3. for an `http(s)` name, a fetch, if the active `BuildingMOTIF` permits fetching.
-
-So `model.manifest.add("https://brickschema.org/schema/1.4/Brick")` works on a machine
-that has never seen Brick. A name that resolves nowhere raises
-`ManifestLibraryNotFound` **at `add` time** rather than at validation time, which is where
-a typo would otherwise surface. To record an import deliberately before its library
-exists, pass `resolve=False`; `model.validate(error_on_missing_imports=False)` then skips
-what it cannot resolve instead of raising. `resolve=False` skips the import expansion below
-too — nothing was loaded, so there is nothing to read imports from.
-
-## Imports are followed when you add, not when you validate
-
-Adding a library adds what it imports, transitively, as members of their own:
-
-```python
-model.manifest.add(shapes_lib)       # shapes_lib owl:imports Brick
-model.manifest.library_names
-# ['https://brickschema.org/schema/1.4/Brick', 'urn:my/shapes']
-```
-
-So a manifest is an **explicit and complete list**: what `library_names` shows is exactly
-what the model is compiled and validated against, with no resolution step in between that
-could quietly add or drop a graph. `model.manifest.shapes_graph()` is simply the union of
-the members' shape collections — no OntoEnv call, no import resolution, nothing written on
-a read path.
-
-`import_depth` controls how far `add` follows, using OntoEnv's own meaning: `-1` (the
-default) for the full closure, `0` for the named library alone, `1` for it and what it
-imports directly. For a library OntoEnv knows, the names come from `list_closure`, which is
-a name lookup rather than a graph build; for one it does not know — a directory-loaded
-library, named after its directory — the same walk runs over the library's own shape
-collection, which is where its `owl:imports` live.
-
-Two consequences worth knowing:
-
-- **Removal does not cascade.** `remove(shapes_lib)` leaves Brick a member, because the
-  manifest is a flat set that reads as exactly what it is. Remove Brick too if you mean to.
-- **Validation sees each library's own stored graph**, including whatever SHACL inference
-  added when the library was loaded — not a separately stored copy of the same ontology.
-  That is the reason imports expand into membership rather than being resolved through the
-  ontology environment at validation time, where the graph served is OntoEnv's copy.
-
-`shapes_graph()` still asks OntoEnv one question — the same one
-`ShapeCollection.resolve_imports` has always asked: is anything imported here unaccounted
-for? Expansion normally makes the answer no; it catches a library reloaded with new imports
-since it was added, or one added with `import_depth=0`. It raises
-`OntologyImportsNotFound` unless `error_on_missing_imports=False`.
+For an intentionally incomplete check, `model.validate(error_on_missing_imports=False)`
+logs and skips missing members or imports. `model.fork()` and
+`model.analyze()` need every member to build a snapshot, even if you
+allow missing imports during analysis. `prepare(manifest=model.manifest)`
+performs strict import checks. See [reusing validation
+rules](../guides/v2-migration.md) for fixed RDF graphs.
 
 ## What validation actually sees
 
-`model.manifest.shape_collections()` is the list `validate()` and `compile()` use: the
-shape collection of each member library, in name order. The manifest's own graph is *not*
-in that list — it holds imports, not shapes.
-
-Both work on **exactly** those members. Neither resolves imports: a dependency is validated
-and compiled against only if it is itself a member, which `add` arranges. Add a library
-with `import_depth=0` and its imports are genuinely absent from both — that is the
-difference between "the manifest lists it" and "something will find it later", and the
-manifest only ever means the first.
-
-Passing shape collections explicitly still bypasses the manifest entirely:
-`model.validate([sc1, sc2])` checks against exactly those. To validate against the
-manifest *plus* extras, spread it in:
+The default checks use the members' own shape collections, including
+inferences made when loading them. A nonempty list of shape collections
+passed to `model.validate` replaces that selection for one call. To try
+an extra library temporarily, include the existing collections as well.
 
 ```python
-model.validate([*model.manifest.shape_collections(), extra.get_shape_collection()])
+extra = Library.in_memory("urn:site:extra", Graph().parse(data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+    <urn:site:LabelCheck> a sh:NodeShape ; sh:targetNode <urn:site:AHU> ;
+        sh:property [ sh:path rdfs:label ; sh:minCount 1 ] .
+""", format="turtle"))
+result = model.validate([*model.manifest.shape_collections(), extra.get_shape_collection()])
+assert not result.conforms
+assert model.manifest.library_names == ["urn:site:controls"]
 ```
 
 ## The API
@@ -145,7 +99,7 @@ model.validate([*model.manifest.shape_collections(), extra.get_shape_collection(
 | | |
 |---|---|
 | `model.manifest` | the manifest; a fresh object each access, over the same stored graph |
-| `.add(*libs, resolve=True, import_depth=-1)` | add libraries, their names, or iterables of either, plus what they import |
+| `.add(*libs, resolve=True, import_depth=-1)` | add libraries or names, expanding imports for live libraries by default |
 | `.remove(*libs)` / `.discard(*libs)` | remove; `remove` raises `KeyError` if absent, `discard` does not |
 | `.clear()` / `.replace(libs)` | empty it / make `libs` the whole membership |
 | `.library_names` / `.libraries` | member names, sorted / the `Library` objects, loading any not yet loaded |
@@ -163,13 +117,13 @@ model.validate([*model.manifest.shape_collections(), extra.get_shape_collection(
 | Was | Now |
 |---|---|
 | `model.get_manifest()` → `ShapeCollection` | `model.manifest` → `Manifest`; `get_manifest()` still works, warns, and returns the `Manifest` |
-| `model.get_manifest().graph += shapes` | `model.manifest.add(Library.from_ontology(shapes))` |
+| `model.get_manifest().graph += shapes` | `model.manifest.add(Library.in_memory(name, shapes))` for a detached model |
 | `model.add_to_manifest(shape_collection)` | `model.add_to_manifest(library)` — a `ShapeCollection` raises `TypeError` naming the fix |
 | `model.replace_manifest(sc)` | `model.manifest.replace([lib])` |
 | `model.update_manifest(sc)` | removed; it was already deprecated |
 | `model.validate([model.get_manifest(), extra])` | `model.validate([*model.manifest.shape_collections(), extra])` |
 
-The one migration that needs thought is the first form of appending shapes: those shapes
-need a home with a name. `Library.from_ontology(graph)` gives them one, taking the name
-from the graph's `owl:Ontology` declaration — add that declaration if the graph has none,
-since it is what the manifest will record.
+For a live catalog, give the graph an `owl:Ontology` declaration and
+load it with `Library.from_ontology(graph, store=bm)`. The ontology IRI
+serves as the name. Use [explicit storage](../guides/v2-migration.md)
+to choose between live handles and detached snapshots.

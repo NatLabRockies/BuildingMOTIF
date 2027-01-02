@@ -1,163 +1,93 @@
-# Command Line Interface
+# Command line interface
 
-The `buildingmotif` command line tool will be available upon [installing BuildingMOTIF](/reference/developer_documentation). This provides several utilities for interacting with BuildingMOTIF:
-
-- library loading
-- running an API server
-- BACnet Scanning
-- [agent skill installation](../guides/agent-skill.md)
+[Install BuildingMOTIF](developer_documentation.md) and activate its Python
+environment. From a uv checkout you can also run `uv run --locked buildingmotif`.
+Use `buildingmotif --help` to list commands and `buildingmotif load --help`
+to inspect the options for a specific command.
 
 ## Agent skill installation
 
-Use `buildingmotif skill install --pi` for Pi or
-`buildingmotif skill install --dir PATH` for another skills directory.
-This copies the skill with the current interpreter path and requires no database.
+```bash
+buildingmotif skill install --pi
+```
+
+For another client, use `buildingmotif skill install --dir .agents/skills`.
+Supply the parent skills directory. The installer copies the bundle into
+a `buildingmotif` subdirectory and includes the current interpreter's path
+in the instructions. See [the skill guide](../guides/agent-skill.md) for
+updates and example prompts.
 
 ## Database configuration
 
-```{important}
-Don't forget to set the `$DB_URI` variable (or supply the `-d`  option on the CLI tool) to make sure the CLI tool interacts with the right BuildingMOTIF database!
-```
-
-```{note}
-BuildingMOTIF uses [Oxigraph](https://github.com/oxigraph/oxigraph) as its RDF graph store. By default, the store location is derived from the database URI (e.g. `mydb.sqlite` → `mydb.sqlite.oxigraph`). You can override this with the `$GRAPH_STORE_PATH` environment variable or the `--graph-store-path` CLI flag. Use a persistent path when running BuildingMOTIF as a long-lived service so that loaded ontology graphs survive restarts.
-```
-
-## Library Loading
-
-Recall that a `Library` is a unit of distribution for shapes (for validation of metadata models) and templates (for generation of metadata models). Libraries can be loaded into BuildingMOTIF in 3 ways:
-
-- **programmatically**, using the [`Library`](reference/apidoc/_autosummary/buildingmotif.dataclasses.library.html) class
-- **individually**, using the `buildingmotif load` command (see below)
-- **in bulk**, using the `buildingmotif load` command (see below)
-
-
-### CLI Usage
+`load` and `serve` require a SQL catalog. Pass `--db` or `-d`, or export
+`DB_URI` in your shell. An explicit argument takes precedence. Skill
+installation, generating a library list and scanning use no SQL catalog.
 
 ```bash
-usage: buildingmotif load [-h] [-d DB] [--dir DIR [DIR ...]] [-o ONT [ONT ...]] [-l LIBRARY_MANIFEST_FILE [LIBRARY_MANIFEST_FILE ...]] [--graph-store-path GRAPH_STORE_PATH]
-
-Loads libraries from (1) local directories (--dir), (2) local or remote ontology files (--ont), or (3) library spec file (--libraries): the provided YML file into the BuildingMOTIF instance at $DB_URI
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -d DB, --db DB        Database URI of the BuildingMOTIF installation. Defaults to $DB_URI and then contents of "config.py"
-  --dir DIR [DIR ...]   Path to a local directory containing the library
-  -o ONT [ONT ...], --ont ONT [ONT ...]
-                        Remote URL or local file path to an RDF ontology
-  -l LIBRARY_MANIFEST_FILE [LIBRARY_MANIFEST_FILE ...], --libraries LIBRARY_MANIFEST_FILE [LIBRARY_MANIFEST_FILE ...]
-                        Filename of the libraries YAML file specifying what should be loaded into BuildingMOTIF
-  --graph-store-path GRAPH_STORE_PATH
-                        Directory for the Oxigraph graph store. Defaults to $GRAPH_STORE_PATH or BuildingMOTIF's database-derived default.
+export DB_URI=sqlite:///plant.db
 ```
 
+A file-backed SQLite catalog uses a sibling Oxigraph directory by default,
+here `plant.db.oxigraph`. Other persistent backends default to
+`.buildingmotif-oxigraph` in the working directory. Override the location
+with `--graph-store-path` or `GRAPH_STORE_PATH`. Use the same pair of paths
+when reopening a catalog and keep the graph store exclusive to one process.
 
-### Bulk Library Loading
+## Load libraries
 
-To load multiple libraries into BuildingMOTIF, create a `libraries.yml` file that describes the libraries to load and where they can be found.
-
-Use the `buildingmotif load` command to load all libraries described in the `libraries.yml` file into BuildingMOTIF:
+For individual local inputs, run either command with the corresponding files.
 
 ```bash
-buildingmotif load -l libraries.yml
+buildingmotif load --dir path/to/template-library
+buildingmotif load --ont path/to/ontology.ttl
 ```
 
-The YAML-encoded file contains a list of key-value "documents". Each document corresponds to a library to be loaded into BuildingMOTIF. There are three ways to specify a library: by directory, ontology URL, and `git` repository.
+`--dir` takes library directories. `--ont` (or `-o`) takes ontology files
+or URLs. Ontology loading can fetch imports. Use trusted sources and a
+scratch catalog when trying a new release.
 
-**Use `buildingmotif get_default_libraries_yml` to create an example `libraries.default.yml` file in the current directory.**
+### Load a list of libraries
 
-#### Directory
-
-Using the `directory` key, point to a local directory containing template and shape files. The library will take on the name of the immediately enclosing directory. In the example below `libraries.yml` file, the name of the library will be "ZonePAC":
+`buildingmotif get_default_libraries_yml` writes `libraries.default.yml`
+in the current directory. Review the paths and remote sources, then save
+the desired list as `libraries.yml`. For example, the following file loads a
+local ontology before the template library that uses it.
 
 ```yaml
-# load a library from a local directory
-- directory: libraries/ZonePAC/
+- ontology: ontologies/plant.ttl
+- directory: libraries/equipment
 ```
 
-#### Ontology
-
-Using the `ontology` key, point to a local *or* remote URL containing an RDF graph containing shapes. Templates will be automatically inferred from the shape descriptions. The name of the library will be given by the name of the graph (pulled from a `<name> a owl:Ontology` triple in the graph).
-
-```yaml
-# load an ontology library from a remote URL
-- ontology: https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl
-```
-
-#### Git Repository
-
-Using the `git` key, point to a directory in a branch of a remote git repository. The repository will be temporarily cloned and the corresponding directory (in the given branch) will be loaded into BuildingMOTIF using the same mechanism as for the `directory` key. The `git` document requires the `repo` (URL), `branch` (string) and `path` (string) keys to be provided:
+Relative paths use the current working directory. To load a directory from
+a Git checkout, a list entry can instead provide a repository, branch and path.
 
 ```yaml
-# load a directory from a remote directory hosted in a github repo
 - git:
-    repo: https://github.com/NREL/BuildingMOTIF
-    branch: main
+    repo: https://github.com/NatLabRockies/BuildingMOTIF
+    branch: v2-develop
     path: libraries/chiller-plant
 ```
 
-### Loading Individual Libraries
+```bash
+buildingmotif load --libraries libraries.yml
+```
 
-You can load invidual diretories or ontologies into a BuildingMOTIF instance directly using the command line.
+The loader processes entries in order. See [manifests](../explanations/manifests.md)
+for how to select the loaded libraries that govern a model.
 
-#### Directory
-
-Use the `--dir` flag to pass the names of directories. The library will take on the name of the immediately enclosing directory. In the example below, the name of the library will be "directory":
+## Serve the API
 
 ```bash
-buildingmotif load --dir path/to/library/directory
+buildingmotif serve --bind localhost --port 5000 --db sqlite:///plant.db
 ```
 
-#### Ontology
+The default bind address is `localhost` and the default port is 5000.
+[Document retrieval](../guides/knowledge-retrieval.md) needs additional
+configuration.
 
-Use the `--ont` key to specify a local *or* remote URL containing an RDF graph containing shapes. Templates will be automatically inferred from the shape descriptions. The name of the library will be given by the name of the graph (pulled from a `<name> a owl:Ontology` triple in the graph).
+## BACnet scanning
 
-The example below loads the nightly version of the Brick ontology into BuildingMOTIF from a remote URL
-
-```bash
-buildingmotif load --ont https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl
-```
-
-The example below loads a local copy of the ASHRAE 223P ontology into BuildingMOTIF
-
-```bash
-buildingmotif load --ont 223p.ttl
-```
-
-### BACnet Scanning
-
-```bash
-usage: buildingmotif scan [-h] -o OUTPUT_FILE [-ip IP]
-
-Scans a BACnet network and generates a JSON file for later processing
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -o OUTPUT_FILE, --output_file OUTPUT_FILE
-                        Output file for BACnet scan
-  -ip IP                ip address of BACnet network to scan
-```
-
-The BuildingMOTIF CLI includes a BACnet scanner, which can be accessed by invoking the `scan` subcommand. This command takes two inputs:
-  - **Output file** - Where the scan information will be saved
-  - **IP address** - The IP address to bind to and the subnet of the BACnet network. Example `172.24.0.2/32`
-
-The output file generated by this command can be loaded into BuildingMOTIF by calling the `load()` function on the `BACnetNetwork` ingress.
-
-## BuildingMOTIF API Server
-
-To run a copy of the BuildingMOTIF API server, use `buildingmotif serve`:
-
-```
-usage: buildingmotif serve [-h] [-b BIND] [-p PORT] [-d DB] [--graph-store-path GRAPH_STORE_PATH]
-
-Serves the BuildingMOTIF API on the indicated host:port
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -b BIND, --bind BIND  Address on which to bind the API server
-  -p PORT, --port PORT  Listening port for the API server
-  -d DB, --db DB        Database URI of the BuildingMOTIF installation. Defaults to $DB_URI and then contents of "config.py"
-  --graph-store-path GRAPH_STORE_PATH
-                        Directory for the Oxigraph graph store. Defaults to $GRAPH_STORE_PATH or BuildingMOTIF's database-derived default.
-```
+With the `bacnet-ingress` extra installed, use `buildingmotif scan --help` for
+the interface and output options. The [BACnet guide](../guides/ingress-bacnet-to-brick.md)
+includes a virtual network for testing. `BACnetNetwork.load(path)` reopens
+an exported scan.

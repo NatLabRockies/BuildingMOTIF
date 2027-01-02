@@ -10,412 +10,110 @@ kernelspec:
   language: python
   name: python3
 ---
-
 # Model Validation
 
-```{margin}
-```{important}
-This tutorial assumes that `BuildingMOTIF` has already been installed in the local environment.
-```
-
-The purpose of this tutorial is to learn about model *validation* and how BuildingMOTIF can give useful feedback for fixing a model that has failed validation. 
-
-```{note}
-This tutorial has the following learning objectives:
-1. validating the model against an ***ontology*** to ensure that the model is a valid Brick model
-2. validating the model against a ***manifest***, which contains the metadata requirements for a specific model
-3. validating the model against a ***use case*** for a specific application
-```
-
-```{margin}
-```{note}
- `Shapes` are functions that validate part of an RDF model. A `Shape` is a set of constraints, requirements, and/or rules that apply to entities in an RDF graph. A shape may represent many things, including:
-- the minimum points on an equipment required to execute a certain sequence of operations,
-- the internal details of an equipment: what parts it contains, etc
-```
-
-Validating a model is the process of ensuring that the model is both *correct* (uses the ontologies correctly) and *semantically sufficient* (it contains sufficient metadata to execute the desired applications or enable the desired use cases). Validation is always done with respect to sets of `Shapes` using the Shapes Constraint Language (SHACL)[^1].
-
-[^1]: https://www.w3.org/TR/shacl/
+Does the office AHU have all its parts? Does it expose the point a
+controls application needs? Each question gets its own
+[SHACL](https://www.w3.org/TR/shacl/) shape and named library so you can
+check the requirements together or separately.
 
 ## Setup
 
-We create an in-memory BuildingMOTIF instance, load the model from the previous tutorial, and load some libraries to create the manifest with.
-The `constraints.ttl` library we load is a special library with some custom constraints defined that are helpful for writing manifests.
-
-```{margin}
-```{note}
-`brick/`, `constraints/`, and `bacnet/` are packaged libraries. Guideline 36
-is repository-only, so this tutorial expects a checkout for that directory.
-```
+Read `office.ttl` from [model creation](model_creation.md). If starting
+here, run from `docs/tutorials` in a checkout to use the included sample
+`tutorial1_model.ttl`. `Model.from_file` takes the model URI from the
+`owl:Ontology` declaration. For a graph without that declaration, create a
+`Model(uri)` and add the graph with `model.add(graph)`.
 
 ```{code-cell}
-from rdflib import Namespace
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Model, Library
+from pathlib import Path
+from rdflib import Graph, Namespace, RDF
+from buildingmotif import Library, Model
+from buildingmotif.namespaces import BRICK
 
-# in-memory instance
-bm = BuildingMOTIF("sqlite://")
-
-# create the namespace for the building
-BLDG = Namespace('urn:bldg/')
-
-# create the building model
-model = Model.create(BLDG, description="This is a test model for a simple building", store=bm)
-
-# load tutorial 1 model
-model.graph.parse("tutorial1_model.ttl", format="ttl")
-
-# load libraries included with the Python package
-constraints = Library.from_ontology("constraints/constraints.ttl", store=bm)
-brick = Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
-
-# Guideline 36 is repository-only.
-g36 = Library.from_directory("../../libraries/ashrae/guideline36", store=bm)
+source = Path("office.ttl")
+if not source.exists():
+    source = Path("tutorial1_model.ttl")
+model = Model.from_file(str(source), in_memory=True)
+BLDG = Namespace("urn:bldg/")
+ahu = BLDG["Core_ZN-PSC_AC"]
+assert (ahu, RDF.type, BRICK.AHU) in model.graph
 ```
 
-## Model Validation - Ontology
+## Check the equipment schedule
 
-BuildingMOTIF organizes Shapes into `Shape Collections`. The shape collection associated with a library (if there is one) can be retrieved with the `get_shape_collection` method. Below, we use Brick's shape collection to ensure that the model is using Brick correctly:
+For this building the design specifies a heating coil on each AHU.
+A simple count of `brick:hasPart` values would accept a fan or a cooling
+coil. `sh:qualifiedMinCount` counts only parts with the required class.
 
 ```{code-cell}
-# pass a list of shape collections to .validate()
-validation_result = model.validate([brick.get_shape_collection()])
-print(f"Model is valid? {validation_result.valid}")
+equipment = Library.in_memory("urn:office:equipment", Graph().parse(data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix brick: <https://brickschema.org/schema/Brick#> .
+    <urn:office:equipment#AHU> a sh:NodeShape ;
+        sh:targetClass brick:AHU ;
+        sh:property [
+            sh:path brick:hasPart ;
+            sh:qualifiedValueShape [ sh:class brick:Heating_Coil ] ;
+            sh:qualifiedMinCount 1
+        ] .
+""", format="turtle"))
+model.manifest.add(equipment)
+result = model.validate()
+assert not result.conforms
+for finding in result.findings:
+    print(finding.focus, finding.path, finding.message)
 ```
 
-Success! The model is valid according to the Brick ontology.
-
-## Model Validation - Manifest
-
-### Writing a Manifest
-
-```{margin}
-```{note}
-A manifest names the libraries whose shapes define the model's requirements. The shapes remain in those libraries; the manifest records which libraries the model claims to satisfy.
-```
-
-Here is the header of a manifest library. Declaring it as an ontology gives it
-the stable name that the model manifest records.
-
-```ttl
-@prefix brick: <https://brickschema.org/schema/Brick#> .
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix constraint: <https://nrel.gov/BuildingMOTIF/constraints#> .
-@prefix : <urn:my_site_constraints/> .
-
-: a owl:Ontology ;
-    owl:imports <https://brickschema.org/schema/1.4/Brick>,
-                <https://nrel.gov/BuildingMOTIF/constraints>,
-                <urn:ashrae/g36> .
-```
-
-We will now add a constraint stating that the model should contain exactly 1 Brick AHU.
-
-```ttl
-:ahu-count a sh:NodeShape ;
-    sh:message "need 1 AHU" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:AHU .
-```
-
-This basic structure can be changed to require different numbers of different Brick classes. Just don't forget to change the name of the shape (`:ahu-count`, above) when you copy-paste!
-
-```{attention}
-As an exercise, try writing shapes that require the model to contain the following.
-- (1) Brick Supply_Fan
-- (1) Brick Damper
-- (1) Brick Cooling_Coil
-- (1) Brick Heating_Coil
-```
-
-```{hint}
-:class: dropdown
-
-```ttl
-:fan-count a sh:NodeShape ;
-    sh:message "need 1 supply fan" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Supply_Fan .
-
-:damper-count a sh:NodeShape ;
-    sh:message "need 1 damper" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Damper .
-
-:clg-coil-count a sh:NodeShape ;
-    sh:message "need 1 cooling coil" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Cooling_Coil .
-
-:htg-coil-count a sh:NodeShape ;
-    sh:message "need 1 heating coil" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Heating_Coil .
-```
-
-<!-- We can now add a shape that requires *all* AHUs in the model to match the `sz-vav-ahu` system specification we find above:
-
-```ttl
-:sz-vav-ahu-control-sequences a sh:NodeShape ;
-    sh:message "AHUs must match the single-zone VAV AHU shape" ;
-    sh:targetClass brick:AHU ;
-    sh:node <urn:ashrae/g36/4.8/sz-vav-ahu/sz-vav-ahu> .
-``` -->
-
-Put all of the above in a new file called `tutorial1_manifest.ttl`. We'll also add a shape called `sz-vav-ahu-control-sequences`, which is a use case shape to validate the model against in the next section.
-
-The following block of code puts all of the above in the `tutorial1_manifest.ttl` file for you:
+The AHU already has four parts. None is identified as a heating coil.
+Review the schedule before editing. In our example it confirms the
+coil and its tag.
 
 ```{code-cell}
-with open("tutorial1_manifest.ttl", "w") as f:
-    f.write("""
-@prefix brick: <https://brickschema.org/schema/Brick#> .
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix constraint: <https://nrel.gov/BuildingMOTIF/constraints#> .
-@prefix : <urn:my_site_constraints/> .
-
-: a owl:Ontology ;
-    owl:imports <https://brickschema.org/schema/1.4/Brick>,
-                <https://nrel.gov/BuildingMOTIF/constraints>,
-                <urn:ashrae/g36> .
-
-:ahu-count a sh:NodeShape ;
-    sh:message "need 1 AHU" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:AHU .
-
-:fan-count a sh:NodeShape ;
-    sh:message "need 1 supply fan" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Supply_Fan .
-
-:damper-count a sh:NodeShape ;
-    sh:message "need 1 damper" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Damper .
-
-:clg-coil-count a sh:NodeShape ;
-    sh:message "need 1 cooling coil" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Cooling_Coil .
-
-:htg-coil-count a sh:NodeShape ;
-    sh:message "need 1 heating coil" ;
-    sh:targetNode : ;
-    constraint:exactCount 1 ;
-    constraint:class brick:Heating_Coil .
-
-""")
+coil = BLDG["Core_ZN-PSC_AC-Htg_Coil"]
+model.add((coil, RDF.type, BRICK.Heating_Coil), (ahu, BRICK.hasPart, coil))
+assert model.validate().conforms
 ```
 
-### Adding the Manifest to the Model
+## Check an application requirement
 
-We associate the manifest with our model so that BuildingMOTIF knows that we want validate the model against these specific shapes.
-A model's manifest is the *set of libraries* it claims to satisfy: we add libraries to it and remove them again, and validating a model
-against its manifest is the most common use case, so this is treated specially in BuildingMOTIF.
-
+The controls application needs a supply air temperature sensor. The
+existing zone sensor measures a different quantity. Add a second library
+and check both requirements using the model's manifest.
 
 ```{code-cell}
-# load manifest into BuildingMOTIF as its own library!
-manifest = Library.from_ontology("tutorial1_manifest.ttl", store=bm)
-# add that library to the model's manifest
-model.manifest.add(manifest)
-# it is a set of libraries, so we can always see what is in it
+controls = Library.in_memory("urn:office:controls", Graph().parse(data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix brick: <https://brickschema.org/schema/Brick#> .
+    <urn:office:controls#AHU> a sh:NodeShape ;
+        sh:targetClass brick:AHU ;
+        sh:property [
+            sh:path brick:hasPoint ;
+            sh:qualifiedValueShape [ sh:class brick:Supply_Air_Temperature_Sensor ] ;
+            sh:qualifiedMinCount 1
+        ] .
+""", format="turtle"))
+model.manifest.add(controls)
 print(model.manifest.library_names)
+combined = model.validate()
+assert not combined.conforms
+assert model.validate([equipment.get_shape_collection()]).conforms
+for finding in combined.findings:
+    print(finding.focus, finding.path, finding.message)
 ```
 
-### Validating the Model
+An explicit, nonempty list of shape collections selects the rules for one
+call. It leaves the manifest intact. This example checks two local
+requirements using Brick terms. Full ontology or Guideline 36 validation
+requires the corresponding libraries and their imports. See
+[manifests](../explanations/manifests.md) for how to supply them.
 
-We can now ask BuildingMOTIF to validate the model against the manifest and ask BuildingMOTIF for some details if it fails.
-The manifest is validated against exactly the libraries it lists — which is why the list printed above includes Brick and
-Guideline36 even though we only added one library: adding a library also adds what it `owl:imports`, so the manifest ends
-up naming everything the model is checked against. Loading those libraries at the top of this tutorial is what lets that
-expansion find them locally instead of fetching them.
+## Save the assertions
 
-
-```{code-cell}
-validation_result = model.validate()
-print(f"Model is valid? {validation_result.valid}")
-
-# print reasons
-for entity, errors in validation_result.diffset.items():
-    print(entity)
-    for err in errors:
-        print(f" - {err.reason()}")
-```
-
-```{admonition} Tip on supplying extra shape collections
-:class: dropdown
-
-We can also provide a list of shape collections directly to `Model.validate`; BuildingMOTIF
-will use these shape collections to validate the model *instead of* the manifest.
-
-```python
-# gather shape collections into a list for ease of use
-shape_collections = [
-    brick.get_shape_collection(),
-    constraints.get_shape_collection(),
-    manifest.get_shape_collection(),
-    g36.get_shape_collection(),
-]
-
-# pass a list of shape collections to .validate()
-validation_result = model.validate(shape_collections)
-print(f"Model is valid? {validation_result.valid}")
-
-# print reasons
-for entity, errors in validation_result.diffset.items():
-    print(entity)
-    for err in errors:
-        print(f" - {err.reason()}")
-```
-
-### Fixing the Model
-
-One of the reasons the model is failing is we don't have a heating coil required by the manifest, which we forgot to add in the previous tutorial. It's also failing the use case validation, which we'll cover in the next section. To fix the manifest validation, use the equipment templates in the Brick library to create a heating coil, add it to the model, and connect it to the AHU using RDFLib's `graph.add()` method.
+Write the revised model to `office-with-coil.ttl`. The next tutorial
+[reviews the missing point](model_correction.md). It reloads the controls
+rule explicitly because the assertions file omits the manifest.
 
 ```{code-cell}
-# ahu name
-ahu_name = "Core_ZN-PSC_AC"
-
-# get template
-htg_coil_template = brick.get_template_by_name(BRICK.Heating_Coil)
-
-# add htg coil
-htg_coil_name = f"{ahu_name}-Htg_Coil"
-htg_coil_binding = {"name": BLDG[htg_coil_name]}
-htg_coil_graph = htg_coil_template.substitute(htg_coil_binding).to_graph()
-model.add_graph(htg_coil_graph)
-
-# connect htg coil
-model.graph.add((BLDG[ahu_name], BRICK.hasPart, BLDG[htg_coil_name]))
-
-# print model to confirm component was added and connected
-print(model.graph.serialize())
-```
-
-We can see that the heating coil was added to the model and connected to the AHU so let's check if the manifest validation failure was fixed.
-
-```{code-cell}
-validation_result = model.validate()
-print(f"Model is valid? {validation_result.valid}")
-
-# print reasons
-for entity, errors in validation_result.diffset.items():
-    print(entity)
-    for err in errors:
-        print(f" - {err.reason()}")
-```
-
-Success! Our model is now valid.
-
-## Model Validation - Use Case 
-
-### Finding Use Case Shapes
-
-We can use a couple methods to search the libraries for shapes we might want to use. Let's start by asking the `g36` library for any system specifications it knows about. This library represents *ASHRAE Guideline 36 High-Performance Sequences of Operation for HVAC Systems*[^2]. A system specification will specify all of the metadata required for an entity to run control sequences associated with that system type.
-
-[^2]: https://www.ashrae.org/technical-resources/ashrae-standards-and-guidelines
-
-```{code-cell}
-from buildingmotif.namespaces import BMOTIF
-shapes = g36.get_shape_collection()
-for shape in shapes.get_shapes_of_definition_type(BMOTIF["System_Specification"]):
-    print(shape)
-```
-
-The model represents the Small Office Commercial Prototype Building model, which has single zone packaged AHUs, so we're interested in validating it against Section 4.8 of Guideline 36 for single zone variable air volume (VAV) AHUs. 
-
-Let's update our manifest to include the requirement that AHUs must match the "single zone AHU" shape from G36:
-
-Shapes reach a manifest by being part of a library, so we write the new shape into a graph, load that graph as a
-library (its name is the URI of its `owl:Ontology` declaration), and add the library to the manifest:
-
-```{code-cell}
-import rdflib
-
-site_constraints = Library.from_ontology(rdflib.Graph().parse(data="""
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix brick: <https://brickschema.org/schema/Brick#> .
-@prefix : <urn:my_site_constraints/> .
-: a owl:Ontology .
-:sz-vav-ahu-control-sequences a sh:NodeShape ;
-    sh:message "AHUs must match the single-zone VAV AHU shape" ;
-    sh:targetClass brick:AHU ;
-    sh:node <urn:ashrae/g36/4.8/sz-vav-ahu/sz-vav-ahu> .
-"""), store=bm)
-
-model.manifest.add(site_constraints)
-print(model.manifest.library_names)
-```
-
-
-### Validating the Model
-
-<!-- We can now borrow the same code from before and re-run it to re-validate the model:
-
-```{code-cell}
-# load manifest into BuildingMOTIF as its own library!
-manifest = Library.from_ontology("tutorial1_manifest.ttl", store=bm)
-
-# gather these into a list for ease of use
-shape_collections = [
-    brick.get_shape_collection(),
-    constraints.get_shape_collection(),
-    manifest.get_shape_collection(),
-    g36.get_shape_collection(),
-]
-
-# pass a list of shape collections to .validate()
-validation_result = model.validate(shape_collections)
-print(f"Model is valid? {validation_result.valid}")
-``` -->
-Now we can run validation to see if our AHU is ready to run the "single zone AHU" control sequence:
-
-```{code-cell}
-validation_result = model.validate()
-print(f"Model is valid? {validation_result.valid}")
-```
-
-The AHU fails validation because it doesn't match the `sz-vav-ahu-control-sequences` requirements.
-Take a look at the first bit of output, which is the official SHACL validation report text format. This can be difficult to interpret without a background in SHACL, so BuildingMOTIF provides a more easily understood version of the same information.
-
-```{code-cell}
-# SHACL validation report
-print(validation_result.report_string)
-
-# separator
-print("-"*79)
-```
-
-Here is BuildingMOTIF's interpretation of that report.
-
-```{code-cell}
-# BuildingMOTIF output
-print("Model is invalid for these reasons:")
-for entity, errors in validation_result.diffset.items():
-    print(entity)
-    for err in errors:
-        print(f" - {err.reason()}")
-```
-
-The model is failing because the AHU doesn't have the required points. We could find those templates manually, evaluate them, and add the resulting graphs to the model. However, this can be a bit
-tedious. To address this issue, BuildingMOTIF can find those templates automatically for us. We'll cover this feature in the next tutorial so let's save the model.
-
-```{code-cell}
-#save model
-model.graph.serialize(destination="tutorial2_model.ttl")
+model.graph.serialize(destination="office-with-coil.ttl", format="turtle")
 ```

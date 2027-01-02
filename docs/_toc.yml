@@ -29,7 +29,7 @@ parts:
   - file: guides/knowledge-retrieval.md
   - file: guides/agent-skill.md
   - file: guides/point-list-exercises.md
-- caption: Explainations
+- caption: Explanations
   chapters:
   - file: explanations/storage-architecture.md
   - file: explanations/manifests.md

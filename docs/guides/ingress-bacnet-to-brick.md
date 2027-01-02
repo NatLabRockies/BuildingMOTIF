@@ -13,10 +13,11 @@ kernelspec:
 
 # BACnet to Brick
 
-```{margin}
-```{important}
-This tutorial assumes that `BuildingMOTIF` has already been installed in the local environment with the `bacnet-ingress` option **and** that the user has access to a BACnet network with descriptive names.
-```
+Use Python 3.11 for this guide. The optional BACnet drivers depend on
+`asyncore`, which Python 3.12 removed. From a v2 checkout, install them
+with `uv sync --locked --python 3.11 --extra bacnet-ingress`. Run the
+examples on the virtual network below or on a network you have permission
+to scan.
 
 The purpose of this how-to document is to demonstrate the creation of a functional Brick model from a BACnet network. This will be accomplished by using BuildingMOTIF's "ingresses" to import a BACnet network as a basic Brick model, and then using BuildingMOTIF to augment the basic Brick model with more descriptive metadata.
 
@@ -193,7 +194,7 @@ for rec in bacnet.records:
     print(rec)
 ```
 
-Each of these records has an `rtype` field, which is used by the ingress implementation to differentiate between different kinds of records; here it differentiates between BACnet Devices and BACnet Objects, which have different expressions in Brick. The `fields` attribute cotnains arbitrary key-value pairs, again defined by the ingress implementation, which can be interpreted by another ingress module.
+Each of these records has an `rtype` field, which is used by the ingress implementation to differentiate between different kinds of records; here it differentiates between BACnet Devices and BACnet Objects, which have different expressions in Brick. The `fields` attribute contains arbitrary key-value pairs, again defined by the ingress implementation, which can be interpreted by another ingress module.
 
 ## BACnet to Brick: an Initial Model
 

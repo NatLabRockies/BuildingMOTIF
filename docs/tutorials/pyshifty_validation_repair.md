@@ -1,7 +1,7 @@
 # Validating and repairing with pyshifty
 
 BuildingMOTIF v2 uses pyshifty 0.7.0 for algebraic validation and repair.
-For a single stored model, call `model.validate()`. When comparing multiple
+For a single model, call `model.validate()`. When comparing multiple
 graphs with the same rules, prepare those rules once.
 
 ```python
@@ -24,7 +24,8 @@ before = checks.validate(device)
 device.add((ex.pump, ex.name, Literal("Pump")))
 after = checks.validate(device)
 assert not before.conforms and after.conforms
-assert before.witnesses[0].focus == ex.pump
+assert before.findings[0].focus == ex.pump
+assert len(before.compare(after).resolved) == 1
 ```
 
 This example works without a database. With an existing model, use
@@ -33,7 +34,7 @@ The manifest resolves its members at preparation time. Prepare again after
 changing a library or manifest. An empty selection cannot be prepared.
 Use `model.validate()` when the shapes are embedded in the data.
 
-Each validation copies the input assertions. Inspect `result.violations`
+Each validation copies the input assertions. Inspect `result.findings`
 for structured findings. Reading `result.witnesses` initializes a repair
 session for that snapshot. For template guidance, supply
 `repair_libraries=[library]` to `checks.validate` and keep the library open
@@ -45,7 +46,7 @@ for a longer walkthrough.
 
 ## Work without a store
 
-Use `in_memory=True` on `Model.create`, `Model.from_graph` or `Model.from_file`
+Use `Model(uri)` to create a detached model. You can also pass `in_memory=True` on `Model.create`, `Model.from_graph` or `Model.from_file`
 to keep the model independent of any open database. The stored constructors require
 `store=bm`. An in-memory library copies a local RDF graph. Supply its
 imports as additional library objects in the same manifest. Detached
@@ -53,12 +54,12 @@ manifests never fetch imports or look up a stored library by name.
 Missing imports raise by default. If you deliberately want partial results,
 `model.infer(error_on_missing_imports=False)` logs unresolved imports and
 runs the available rules. For an already resolved RDF graph, use
-`prepare(shapes=graph)` to use exactly the supplied shapes without
-reconstructing the import catalog.
+`prepare(shapes=graph)` to apply the usual validation policy. To replay an
+exact serialized closure, see the [migration guide](../guides/v2-migration.md).
 
 ```python
 from rdflib import Graph, Namespace, RDF
-from buildingmotif.dataclasses import Library, Model
+from buildingmotif import Library, Model
 from buildingmotif.namespaces import PARAM
 
 plant = Namespace("urn:plant:")
@@ -75,9 +76,8 @@ rules = Graph().parse(
 )
 library = Library.in_memory("equipment", rules)
 pump = library.create_template("pump", Graph().add((PARAM.name, RDF.type, plant.Pump)))
-model = Model.create(uri=plant.model, in_memory=True)
-model.manifest.add(library)
-model.add_graph(pump.substitute({"name": plant.P1}).to_graph())
+model = Model(plant.model, libraries=[library])
+model.add(pump(name=plant.P1))
 
 facts = model.infer()
 assert (plant.P1, RDF.type, plant.Pump) in facts.asserted
@@ -113,7 +113,7 @@ missing manifest members before taking a snapshot.
 ```python
 from rdflib import Graph, Literal, Namespace, RDF
 from buildingmotif import Patch
-from buildingmotif.dataclasses import Library, Model
+from buildingmotif import Library, Model
 
 ex = Namespace("urn:device:")
 rules = Graph().parse(
@@ -127,13 +127,12 @@ rules = Graph().parse(
     format="turtle",
 )
 equipment = Library.in_memory("equipment", rules)
-model = Model.create(ex.plant, in_memory=True)
-model.manifest.add(equipment)
-model.add_triples((ex.pump, RDF.type, ex.Device))
+model = Model(ex.plant, libraries=[equipment])
+model.add((ex.pump, RDF.type, ex.Device))
 
 base = model.analyze()
 candidate = model.fork()
-candidate.add_triples((ex.pump, ex.name, Literal("Pump")))
+candidate.add((ex.pump, ex.name, Literal("Pump")))
 change = model.diff(candidate)
 good = base.evaluate(change)
 assert good.conforms and good.is_sound and good.is_progress

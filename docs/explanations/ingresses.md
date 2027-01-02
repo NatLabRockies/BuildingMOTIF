@@ -4,8 +4,8 @@
 The `Ingress` APIs are deliberately general so that they can be easily extended to new metadata sources.
 
 `IngressHandler` has two abstract subclasses:
-- [`RecordIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.base.html#buildingmotif.ingresses.base.RecordIngressHandler), which produces `Record`s
-- [`GraphIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.base.html#buildingmotif.ingresses.base.GraphIngressHandler), which produces `Graph`s
+- `RecordIngressHandler`, which produces `Record`s
+- `GraphIngressHandler`, which produces `Graph`s
 
 Every concrete `IngressHandler` should inherit from one of these two classes.
 
@@ -13,26 +13,27 @@ Every concrete `IngressHandler` should inherit from one of these two classes.
 
 ### Record Ingress Handler
 
-[`RecordIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.base.html#buildingmotif.ingresses.base.RecordIngressHandler) defines one method: `records() -> List[Record]`.
-
-A `Record` is a simple Python data structure:
+`RecordIngressHandler.records` is a cached list of `Record` objects.
+Each has a source-specific `rtype`, a `fields` dictionary and a `refs`
+dictionary. CSV and spreadsheet readers provide `EvidenceRef` objects keyed
+by field name. Other readers can leave `refs` empty.
 
 ```python
-@dataclass
-class Record:
-    # a "type hint" or other identifier for an application-defined category of Records
-    rtype: str
-    # key-value pairs of data from the underlying source. Application-defined structure
-    fields: dict
+from buildingmotif.ingresses import CSVIngress
+
+points = CSVIngress(data="Tag,Units\nSAT-1,degC\n", source_id="points")
+row, = points.records
+assert row.fields["Tag"] == "SAT-1"
+assert row.refs["Units"].locator == {"kind": "csv_cell", "row": 1, "column": 1}
 ```
 
-The choice of values for the `Record` is up to each `RecordIngressHandler` instance:
-- the [`BACnetIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.bacnet.html#buildingmotif.ingresses.bacnet.BACnetNetwork) uses the `rtype` field to differentiate between BACnet Devices and BACnet Objects. The `fields` field contains key-value pairs of different BACnet properties like `name` and `units`
-- the [`CSVIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.csv.html#buildingmotif.ingresses.csv.CSVIngress) uses the `rtype` field to denote the CSV filename, and uses the `fields` field to store column-cell values from each row of the CSV file
+Use `points.iter_records()` to read CSV records without caching the list.
+See [citing a source](../tutorials/evidence.md) for how to attach the unit
+cell to a proposed assertion and check it against a later file revision.
 
 ### Graph Ingress Handler
 
-[`GraphIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.base.html#buildingmotif.ingresses.base.GraphIngressHandler) defines one method: `graph(ns: rdflib.Namespace) -> rdflib.Graph`.
+`GraphIngressHandler` defines one method: `graph(ns: rdflib.Namespace) -> rdflib.Graph`.
 
 The `rdflib.Graph` returned by this method contains RDF data (inferred, translated, computed, etc) from some underlying source.
 `GraphIngressHandler`s source their metadata from either an upstream `RecordIngressHandler` or any other source provided in the instantiation of the `GraphIngressHandler` subclass.
@@ -43,11 +44,11 @@ An instance of `GraphIngressHandler` is typically at the *end* of a pipeline of 
 ## Useful Built-in Ingress Handlers
 
 BuildingMOTIF provides several built-in ingress handlers.
-The full list can be found [here](/reference/apidoc/_autosummary/buildingmotif.ingresses.html).
+Import the base classes from `buildingmotif.ingresses.base` and the CSV, BACnet and template handlers from `buildingmotif.ingresses`.
 
 ### BACnet Networks
 
-The [`BACnetIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.bacnet.html#buildingmotif.ingresses.bacnet.BACnetNetwork) takes an IP subnet as an argument (e.g. `10.0.0.1/24`) and generates a set of `Record`s corresponding to the BACnet devices and objects found on that subnet.
+The `BACnetNetwork` takes an IP subnet as an argument (e.g. `10.0.0.1/24`) and generates a set of `Record`s corresponding to the BACnet devices and objects found on that subnet.
 
 - `rtype`: "object" if the `Record` represents a BACnet Object, else "device" if the `Record` represents a BACnet Device
 - `fields`: key-value pairs that differ based on `rtype`:
@@ -56,7 +57,7 @@ The [`BACnetIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingres
 
 ### CSV Files
 
-The [`CSVIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.csv.html#buildingmotif.ingresses.csv.CSVIngress) takes a CSV filename as an argument  (e.g. `mydata.csv`) and generates a set of `Record`s corresponding to each row in the file.
+The `CSVIngress` takes a CSV filename as an argument  (e.g. `mydata.csv`) and generates a set of `Record`s corresponding to each row in the file.
 
 - `rtype`: the filename that contained the row
 - `fields`: key-value pairs for the row. The key is the column name; the value is the value of that column at the given row
@@ -65,26 +66,26 @@ Calling `generate_csv` on a `Template` will create an empty csv with headers. A 
 
 ### XLSX / Spreadsheet Files
 
-The [`XLSXIngressHandler`](/reference/apidoc/_autosummary/buildingmotif.ingresses.xlsx.html#buildingmotif.ingresses.xlsx.XLSXIngress) takes a path to an `.xlsx` file as an argument and generates a set of `Records` for each row for each sheet in the spreadsheet file.
+The `buildingmotif.ingresses.xlsx.XLSXIngress` takes a path to an `.xlsx` file as an argument and generates a set of `Records` for each row for each sheet in the spreadsheet file.
 
 - `rtype`: the sheet name containing the row
 - `fields`: key-value pairs for each row; the keys are the names of the columns and the values are the cell values at that column for the given row
 
 ### Template Instantiation
 
-The [`TemplateIngress`](/reference/apidoc/_autosummary/buildingmotif.ingresses.template.html#buildingmotif.ingresses.template.TemplateIngress) class instantiates a given `Template` with each of the `Record`s generated by an upstream `RecordIngressHandler`. Instantiating `TemplateIngress`  requires a [`Template`](/reference/apidoc/_autosummary/buildingmotif.dataclasses.template.html#buildingmotif.dataclasses.template.Template) instance (probably from a `Library`), an optional "mapper", and an upstream `RecordIngressHandler`.
+The `TemplateIngress` class instantiates a given `Template` with each of the `Record`s generated by an upstream `RecordIngressHandler`. Instantiating `TemplateIngress`  requires a `Template` instance (probably from a `Library`), an optional "mapper", and an upstream `RecordIngressHandler`.
 
 A "mapper" is a function which maps the column names of the CSV file to the parameters of a template.
 If "mapper" is left as `None`, then the `TemplateIngress` will use the column names as the parameter names.
 
-There is also a [`TemplateIngressWithChooser`](/reference/apidoc/_autosummary/buildingmotif.ingresses.template.html#buildingmotif.ingresses.template.TemplateIngressWithChooser) class which acts essentially the same as `TemplateIngress`, but uses an additional function to dynamically choose the `Template` to be instantiated for each `Record`.
+There is also a `TemplateIngressWithChooser` class which acts essentially the same as `TemplateIngress`, but uses an additional function to dynamically choose the `Template` to be instantiated for each `Record`.
 
 ## Examples
 
 ### BACnet to Brick
 
-See [the BACnet to Brick guide](/guides/bacnet-to-brick)
+See [the BACnet to Brick guide](../guides/ingress-bacnet-to-brick.md)
 
 ### CSV Import
 
-See [the CSV import guide](/guides/csv-import)
+See [the CSV import guide](../guides/csv-import.md)

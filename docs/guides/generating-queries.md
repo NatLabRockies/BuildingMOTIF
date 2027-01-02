@@ -19,7 +19,7 @@ Generating a SPARQL query for a shape allows these applications to *retrieve* th
 
 ![](Query-Generation-Flow.png)
 
-The figure above illustrates how the SHACL shape can be used to both validate a model as well as retreive information from it.
+The figure above illustrates how the SHACL shape can be used to both validate a model as well as retrieve information from it.
 The variables of the SPARQL query (i.e. the "columns" of the result) are derived from the PropertyShapes included in the SHACL shape.
 
 ## Supported SHACL Features
@@ -40,7 +40,7 @@ The following SHACL patterns can be translated into SPARQL equivalents
 
 ```{caution}
 Not all SHACL features are currently supported!
-If you need other patterns supported, please [file an issue](https://github.com/NREL/BuildingMOTIF/issues)
+If you need other patterns supported, please [file an issue](https://github.com/NatLabRockies/BuildingMOTIF/issues)
 ```
 
 ## Generating a Query
@@ -51,15 +51,12 @@ Before we can generate a query, we need a `ShapeCollection` with at least 1 shap
 We can create a simple `ShapeCollection` as follows:
 
 ```{code-cell}
-from rdflib import Graph, URIRef
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import ShapeCollection
-from buildingmotif.namespaces import BRICK # import this to make writing URIs easier
+from rdflib import URIRef
+from buildingmotif import Library, Model
+from buildingmotif.namespaces import BRICK
 
-# in-memory instance
-bm = BuildingMOTIF("sqlite://")
-
-sc = ShapeCollection.create(store=bm)
+library = Library.in_memory("queries")
+sc = library.get_shape_collection()
 sc.graph.parse(data="""
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix brick: <https://brickschema.org/schema/Brick#> .
@@ -84,15 +81,8 @@ sc.graph.parse(data="""
         sh:qualifiedMinCount 1 ;
         sh:qualifiedValueShape [ sh:class brick:Occupied_Heating_Temperature_Setpoint ] ;
         sh:name "heatsp" ;
-    ] ;
-    sh:property [
-        sh:path ( brick:feeds brick:hasPart brick:hasPoint ) ;
-        sh:qualifiedMinCount 1 ;
-        sh:qualifiedValueShape [ sh:class brick:Air_Temperature_Sensor ] ;
-        sh:name "roomTemp" ;
-    ] ;
-.
-""")
+    ] .
+""", format="turtle")
 ```
 
 ### Finding Shapes
@@ -126,28 +116,14 @@ app1_shape = URIRef("urn:simpleapp/app1")
 print(sc.shape_to_query(app1_shape))
 ```
 
-The resulting string can be used to query a `Model` instance, e.g. using code like
-
-```python
-app_query = sc.shape_to_query(app1_shape)
-for row in model.graph.query(app_query):
-    print(row)
-```
-
-Below, we load a model from a file and use the generated query from above to
-create a pandas `DataFrame` object with the query results.
+Run the query against the example Turtle file in `docs/guides`. Run the
+cells from that directory so the relative path resolves.
 
 ```{code-cell}
-from buildingmotif.dataclasses import Model
-from rdflib import Namespace
 import pandas as pd
 
-# generate and save the query string to a variable
 app_query = sc.shape_to_query(app1_shape)
-
-# Create the 'building1' model and load the contents from a file
-BLDG = Namespace("urn:building1")
-model = Model.create(BLDG, store=bm)
+model = Model("urn:building1", libraries=[library])
 model.graph.parse("query_generation_example.ttl")
 
 res = model.graph.query(app_query)
@@ -157,21 +133,34 @@ print(df.iloc[0])
 
 ### Extracting the values directly, without a query
 
-`shape_to_query` *translates* a shape into SPARQL, so it covers the constructs listed in
-[](../explanations/shacl_to_sparql.md) and ignores the rest. When you want the values
-rather than the query, ask the SHACL engine itself instead — that honours the whole shape,
-and tells you which focus nodes actually satisfied it:
+`shape_to_query` translates [a subset of SHACL](../explanations/shacl_to_sparql.md).
+The v2 query translator currently fails on the sequence path below. Use
+`shape_to_df` or `shape_map` for extraction with that path.
+
+Extend the shape to follow the fan coil to a zone, the zone to a space,
+and the space to its air temperature sensor. Compile after adding the
+new property so the SHACL engine sees the whole shape.
 
 ```{code-cell}
-compiled = model.compile([sc])
-
+sc.graph.parse(data="""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix brick: <https://brickschema.org/schema/Brick#> .
+<urn:simpleapp/app1>
+    sh:property [
+        sh:path ( brick:feeds brick:hasPart brick:hasPoint ) ;
+        sh:qualifiedMinCount 1 ;
+        sh:qualifiedValueShape [ sh:class brick:Air_Temperature_Sensor ] ;
+        sh:name "roomTemp" ;
+    ] .
+""", format="turtle")
+compiled = model.compile()
 df = compiled.shape_to_df(app1_shape)
 print(df)
 ```
 
-`shape_to_df` returns one row per conforming focus node, with a `target` column and one
-column per `sh:name` on the shape — the same frame the query above produces, but derived
-from what SHACL matched rather than from a SPARQL approximation of the shape.
+`shape_to_df` returns one row per conforming focus node, with a `target` column and
+one column per `sh:name`. In this example, the row for `FCU048` includes
+`coolsp`, `heatsp` and `roomTemp`.
 
 The underlying *shape map* carries more than a table can. Each entry pairs one shape with
 one focus node and reports, per slot, the values bound, whether the slot was satisfied, how

@@ -13,31 +13,22 @@ kernelspec:
 
 # Shapes and Templates
 
-Shapes and Templates interact in interesting ways in BuildingMOTIF.
-In this document, we explain the utility and function of these interactions.
-
-Recall that a **Shape** (SHACL shape) is a set of conditions and constraints over RDF graphs, and
-a **Template** is a function that generates an RDF graph.
+A SHACL shape checks an RDF graph. A template generates one. Template
+inference translates a subset of shape constraints into a starting graph.
+Validate the result against your requirements after binding parameters.
 
 ## Converting Shapes to Templates
 
 ### When Loading a Library
 
-BuildingMOTIF can automatically convert shapes to templates when loading a Library.
-Evaluating the resulting template will generate a graph that validates against the shape.
+`Library.from_ontology` and `Library.from_directory` can infer templates
+from named shapes declared as both `sh:NodeShape` and `owl:Class`. Other
+shapes can still participate in validation. Set `infer_templates=False`
+to skip generation.
 
-When BuildingMOTIF loads a Library, it makes an attempt to find any shapes defined within it.
-The way this happens depends on how the library is loaded:
-- *Loading library from directory or git repository*: BuildingMOTIF searches for any RDF files in the directory (recursively) and loads them into a Shape Collection; loads any instances of `sh:NodeShape` in the union of these RDF files
-- *Loading library from ontology file*: loads all instances of `sh:NodeShape` in the provided graphc
+`get_template_parts_from_shape` uses these SHACL properties to construct
+a template body and dependencies.
 
-```{important}
-BuildingMOTIF *only* loads shapes which are instances of *both* `sh:NodeShape` **and** `owl:Class`. The assumption is that `owl:Class`-ified shapes could be "instantiated".
-```
-
-Each shape is "decompiled" into components from which a Template can be constructed.
-The implementation of this decompilation is in the [`get_template_parts_from_shape`](/reference/apidoc/_autosummary/buildingmotif.utils.html#buildingmotif.utils.get_template_parts_from_shape) method.
-BuildingMOTIF currently recognizes the following SHACL properties:
 - `sh:property`
 - `sh:qualifiedValueShape`
 - `sh:node`
@@ -51,25 +42,14 @@ BuildingMOTIF currently uses the name of the SHACL shape as the name of the gene
 All other parameters (i.e., nodes corresponding to `sh:property`) are given invented names *unless*
  there is a `sh:name` attribute on the property shape.
 
-This feature can be disabled by setting `infer_templates=False` when calling `Library.from_ontology`/`Library.from_directory`
-
 ### From Shape Collections
 
-It is also possible to convert the shapes defined in a Shape Collection to templates.
-This is done by calling the `infer_templates` method on the Shape Collection.
-If `infer_templates` is True when loading a library, then BuildingMOTIF will automatically call `infer_templates` on the Shape Collection
-within that Library.
-
-Being able to call `infer_templates` on a Shape Collection is useful when you have
-a graph of shapes that you programmatically created or loaded without packaging them
-in a Library.
+For an existing shape collection, call `infer_templates` with the destination
+library. Here the source and destination belong to the same detached library.
 
 ```{code-cell} python3
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Library, ShapeCollection
-
-# in-memory instance
-bm = BuildingMOTIF("sqlite://")
+from rdflib import Graph
+from buildingmotif import Library
 
 my_shapes_source = """
 @prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -85,23 +65,20 @@ ex:SimpleShape a sh:NodeShape, owl:Class ;
     ] .
 """
 
-# create a ShapeCollection to hold the shapes
-my_shapes = ShapeCollection.create(store=bm)
-my_shapes.graph.parse(data=my_shapes_source, format="ttl")
-
-# create a Library to hold the generated templates
-lib = Library.create("my-library", store=bm)
-my_shapes.infer_templates(lib)
-
-print(lib.get_templates())
+shapes = Graph().parse(data=my_shapes_source, format="turtle")
+lib = Library.in_memory("my-library", shapes)
+lib.get_shape_collection().infer_templates(lib)
+print([template.name for template in lib.get_templates()])
 ```
 
 ### Example
 
-Consider the following shape which has been loaded into BuildingMOTIF as part of a Library:
+A terminal unit has a heating coil, a supply air flow sensor and a supply
+air temperature sensor. The heating coil shape defines another point.
+Here we load the two shapes together without a database or a network request.
 
-```ttl
-# myshapes.ttl
+```{code-cell} python3
+source = """
 @prefix brick: <https://brickschema.org/schema/Brick#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -139,91 +116,26 @@ Consider the following shape which has been loaded into BuildingMOTIF as part of
         sh:qualifiedMinCount 1 ;
     ] ;
 .
+"""
+graph = Graph().parse(data=source, format="turtle")
+lib = Library.from_ontology(graph, run_shacl_inference=False)
 ```
 
-<details>
-
-This code creates `myshapes.ttl` for you in the current directory.
-
-```{code-cell} python3
-with open("myshapes.ttl", "w") as f:
-    f.write("""
-@prefix brick: <https://brickschema.org/schema/Brick#> .
-@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix owl: <http://www.w3.org/2002/07/owl#> .
-@prefix : <urn:example/> .
-
-: a owl:Ontology .
-
-:vav a sh:NodeShape, owl:Class ;
-    sh:targetClass brick:Terminal_Unit ;
-    sh:property [
-        sh:path brick:hasPart ;
-        sh:qualifiedValueShape [ sh:node :heating-coil ] ;
-        sh:name "hc" ;
-        sh:qualifiedMinCount 1 ;
-    ] ;
-    sh:property [
-        sh:path brick:hasPoint ;
-        sh:qualifiedValueShape [ sh:class brick:Supply_Air_Flow_Sensor ] ;
-        sh:qualifiedMinCount 1 ;
-    ] ;
-    sh:property [
-        sh:path brick:hasPoint ;
-        sh:qualifiedValueShape [ sh:class brick:Supply_Air_Temperature_Sensor ] ;
-        sh:name "sat" ;
-        sh:qualifiedMinCount 1 ;
-    ] ;
-.
-
-:heating-coil a sh:NodeShape, owl:Class ;
-    sh:targetClass brick:Heating_Coil ;
-    sh:property [
-        sh:path brick:hasPoint ;
-        sh:qualifiedValueShape [ sh:class brick:Position_Command ] ;
-        sh:name "damper_pos" ; # will be used as the parameter name
-        sh:qualifiedMinCount 1 ;
-    ] ;
-.
-""")
-```
-
-</details>
-
-If this was in a file `myshapes.ttl`, we would load it into BuildingMOTIF as follows:
+To read a local Turtle file, pass its path in place of `graph`. Look up
+the declared body by the full shape IRI.
 
 ```{code-cell} python3
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Library
-
-# in-memory instance
-bm = BuildingMOTIF("sqlite://")
-
-# load library
-brick = Library.from_ontology("https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl", store=bm)
-lib = Library.from_ontology("myshapes.ttl", store=bm)
-```
-
-Once the library has been loaded, all of the shapes have been turned into templates.
-We can load the template by name (using its *full URI* from the shape) as if it were
-defined explicitly:
-
-```{code-cell} python3
-# reading the template out by name
 template = lib.get_template_by_name("urn:example/vav")
-
-# dump the body of the template
-print(template.body.serialize())
+print(template.body.serialize(format="turtle"))
 ```
 
-As with other templates, we often want to *inline* all dependencies to get a sense of what metadata will be added to the graph.
+Use `lib[name]` to resolve the template and expand the heating coil
+dependency. Inspect `required` before choosing bindings. The `sh:name`
+annotations supply the base name, for example `sat` in `sat0`. BuildingMOTIF generates a name for
+the supply air flow sensor because its property shape has none.
 
 ```{code-cell} python3
-# reading the template out by name
-template = lib.get_template_by_name("urn:example/vav").inline_dependencies()
-
-# dump the body of the template
-print(template.body.serialize())
+resolved = lib["urn:example/vav"]
+print(sorted(resolved.required))
+print(resolved.body.serialize(format="turtle"))
 ```
-
-Observe that the generated template uses the `sh:name` property of each property shape to inform the paramter name. If this is not provided (e.g. for the `brick:Supply_Air_Flow_Sensor` property shape), then a generated parameter will be used.

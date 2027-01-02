@@ -5,7 +5,7 @@
 ###############################################################################
 add_module_names = False
 author = 'NREL'
-autodoc_default_options = {'members': True, 'member-order': 'bysource', 'undoc-members': True, 'private-members': False}
+autodoc_default_options = {'ignore-module-all': True, 'members': True, 'member-order': 'bysource', 'undoc-members': True, 'private-members': False}
 autosummary_generate = True
 bibtex_bibfiles = ['bibliography.bib']
 comments_config = {'hypothesis': False, 'utterances': False}
@@ -19,7 +19,7 @@ html_favicon = 'BuildingMOTIF-icon-rev.svg'
 html_logo = 'BuildingMOTIF-logo-rev.svg'
 html_sourcelink_suffix = ''
 html_theme = 'sphinx_book_theme'
-html_theme_options = {'search_bar_text': 'Search this book...', 'launch_buttons': {'notebook_interface': 'classic', 'binderhub_url': '', 'jupyterhub_url': '', 'thebe': False, 'colab_url': ''}, 'path_to_docs': 'docs', 'repository_url': 'https://github.com/NREL/BuildingMOTIF', 'repository_branch': 'main', 'extra_footer': '', 'home_page_in_toc': True, 'announcement': '', 'analytics': {'google_analytics_id': ''}, 'use_repository_button': True, 'use_edit_page_button': False, 'use_issues_button': True}
+html_theme_options = {'search_bar_text': 'Search this book...', 'launch_buttons': {'notebook_interface': 'classic', 'binderhub_url': '', 'jupyterhub_url': '', 'thebe': False, 'colab_url': ''}, 'path_to_docs': 'docs', 'repository_url': 'https://github.com/NatLabRockies/BuildingMOTIF', 'repository_branch': 'v2-develop', 'extra_footer': '', 'home_page_in_toc': True, 'announcement': '', 'analytics': {'google_analytics_id': ''}, 'use_repository_button': True, 'use_edit_page_button': False, 'use_issues_button': True}
 html_title = 'BuildingMOTIF Documentation'
 latex_engine = 'pdflatex'
 myst_enable_extensions = ['colon_fence', 'dollarmath', 'linkify', 'substitution', 'tasklist']

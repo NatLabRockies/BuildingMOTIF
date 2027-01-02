@@ -12,7 +12,7 @@ A successfully stored blob is not necessarily indexable by every configured proc
 Install the optional dependencies:
 
 ```bash
-uv sync --extra knowledge
+uv sync --locked --extra knowledge
 ```
 
 ## HTTP API setup
@@ -79,13 +79,14 @@ index and returns the highest-ranked five. This means all documents that have be
 successfully indexed—not every document merely stored in SQL. Add `document_ids` to
 restrict a query to selected sources. Every result contains the SQL document ID, source
 SHA-256, filename, chunk ordinal, and Docling provenance. A retrieval result is evidence
-for a user to review; it is not permission to assert metadata or automatically apply a
-model repair.
+for a user to review before asserting metadata or applying a repair.
 
 ## Python API
 
-Add a file, index it, and retrieve evidence through the service owned by the
-`BuildingMOTIF` instance:
+Stop the local API before opening the same catalog and index in Python.
+The following example adds a new document, indexes it and searches within its
+contents. To reuse an uploaded document, use `bm.knowledge.get_document(id)`
+with its SQL ID and skip indexing if the index is current.
 
 ```python
 from buildingmotif import BuildingMOTIF
@@ -100,59 +101,63 @@ with BuildingMOTIF(
         description="Controls submittal",
     )
     chunk_count = bm.knowledge.index_document(document.id)
-    evidence = bm.knowledge.retrieve(
+    evidence = bm.knowledge.search(
         "AHU-1 supply fan",
         limit=5,
         document_ids=[document.id],
     )
+    for hit in evidence:
+        print(hit.text, hit.ref, bm.knowledge.is_current(hit.ref))
 ```
 
-Omit `document_ids` to search the whole configured index:
+Omit `document_ids` to search the entire index. `search` discards candidates
+whose source is missing or has different bytes in SQL, so it may return fewer
+than `limit` hits. The HTTP endpoint and Python `retrieve` method return the
+underlying index results without this additional SQL version check.
 
-```python
-evidence = bm.knowledge.retrieve("AHU-1 supply fan", limit=5)
-```
+Keep `hit.ref` with [edits supported by the passage](../tutorials/evidence.md).
+When reviewing a saved reference, `is_current` returns `True` for a verified
+passage, `False` for a stale reference and `None` when the source matches
+but the index cannot verify the passage. Check that the text supports the
+claim even when the reference is current.
 
-That searches every successfully indexed document and returns the five highest-ranked
-chunks across the corpus. Documents that have only been added to SQL do not participate
-until `index_document(...)` succeeds. Supplying `document_ids=[...]` applies a source
-filter before ranking.
+## Manage documents
 
 `add_document` accepts a string or `Path`; relative paths resolve from the Python
 process's current working directory, and absolute paths work unchanged. It reads the file
 (PDF, text, image, or another supported type) and infers its MIME type from the filename.
-Pass `mime_type=` to override the inference. For bytes already in memory, use
-`create_document`:
+Pass `mime_type=` to override the inference. For bytes already in memory,
+use `create_document`. This example uses a separate catalog and removes its
+test document before exiting.
 
 ```python
-document = bm.knowledge.create_document(
-    name="Sequence of operations",
-    description="Text export",
-    file_name="sequence.txt",
-    mime_type="text/plain",
-    content=b"Enable AHU-1 when occupied.",
-)
+from buildingmotif import BuildingMOTIF
+
+with BuildingMOTIF(
+    "sqlite:///example.db", knowledge_index_path=".example-knowledge"
+) as bm:
+    service = bm.knowledge
+    document = service.create_document(
+        name="Sequence of operations",
+        description="Text export",
+        file_name="sequence.txt",
+        mime_type="text/plain",
+        content=b"Enable AHU-1 when occupied.",
+    )
+    service.index_document(document.id)
+    documents = service.list_documents()
+    source = service.get_document(document.id, include_content=True).content
+    service.update_document(
+        document.id, name="Reviewed sequence", description="Approved text"
+    )
+    service.index_document(document.id)
+    service.delete_document(document.id)
 ```
 
-Document storage and indexing are separate operations: call `index_document(document.id)`
-after creating a document and again after updating it. The Python lifecycle methods are:
-
-```python
-documents = bm.knowledge.list_documents()  # metadata only; blobs remain deferred
-document = bm.knowledge.get_document(document.id)
-source = bm.knowledge.get_document(document.id, include_content=True).content
-
-bm.knowledge.update_document(
-    document.id,
-    name="Reviewed AHU schedule",
-    description="Approved controls submittal",
-)
-bm.knowledge.index_document(document.id)  # update invalidated the old chunks
-bm.knowledge.delete_document(document.id)  # removes SQL source and indexed chunks
-```
-
-All SQL writes commit when the `BuildingMOTIF` context exits normally and roll back when
-an exception escapes it.
+Listing documents fetches metadata. Request `include_content=True` to read the
+stored bytes. Reindex after an update, including a metadata change. Deletion
+removes the SQL source and its indexed chunks. The store commits SQL writes
+on normal context exit and rolls them back if an exception escapes.
 
 ## Custom indexes
 
@@ -162,6 +167,7 @@ protocols. For a remote Qdrant deployment, construct the adapter explicitly:
 ```python
 from qdrant_client import QdrantClient
 
+from buildingmotif import BuildingMOTIF
 from buildingmotif.knowledge import (
     DoclingDocumentProcessor,
     KnowledgeService,
@@ -175,7 +181,7 @@ with BuildingMOTIF("postgresql://...") as bm:
     bm.configure_knowledge(KnowledgeService(bm, processor, index))
 
     # The API stays the same regardless of the index backend.
-    evidence = bm.knowledge.retrieve("AHU-1 supply fan", limit=5)
+    evidence = bm.knowledge.search("AHU-1 supply fan", limit=5)
 ```
 
 An alternative pgvector or domain-specific retriever can implement `KnowledgeIndex`

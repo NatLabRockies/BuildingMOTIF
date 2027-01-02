@@ -32,9 +32,9 @@ bibtex_bibfiles:
 
 # Launch button settings
 repository:
-  url                       : https://github.com/NREL/BuildingMOTIF
+  url                       : https://github.com/NatLabRockies/BuildingMOTIF
   path_to_book              : docs  # Optional path to your book, relative to the repository root
-  branch                    : main  # Which branch of the repository should be used when creating links (optional)
+  branch                    : v2-develop  # Which branch of the repository should be used when creating links (optional)
 
 # Advanced and power-user settings
 # for API autodocs added to jupyter book
@@ -50,6 +50,8 @@ sphinx:
     # Autodoc config reference
     # https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html#configuration
     autodoc_default_options:
+      # Document re-exported classes once, in their defining modules.
+      ignore-module-all     : true
       members               : true
       member-order          : bysource
       undoc-members         : true

@@ -276,6 +276,9 @@ class Manifest:
         and validated against, with no resolution step in between that could
         quietly add or drop a graph.
 
+        In memory, supply imported libraries explicitly. No network or store
+        lookup takes place and ``import_depth`` only applies to stored libraries.
+
         :param libraries: :py:class:`Library` objects, library names, or
             iterables of either
         :param resolve: if True (default), a name that is not already a loaded
@@ -287,9 +290,6 @@ class Manifest:
             the import without resolving it; no expansion happens either, since
             nothing was loaded to read imports from.
         :type resolve: bool
-        In memory, supply imported libraries explicitly. No network or store
-        lookup takes place and import_depth only applies to stored libraries.
-
         :param import_depth: how far to follow each library's ``owl:imports``,
             with OntoEnv's own meaning: ``-1`` (default) for the full closure,
             ``0`` for the named libraries alone, ``1`` for them and what they

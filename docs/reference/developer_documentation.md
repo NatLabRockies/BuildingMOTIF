@@ -1,112 +1,102 @@
-# Developer Documentation
+# Developing BuildingMOTIF v2
 
-## Installing
+## Install a checkout
 
-1. Install prerequisites:
-   - [Python >= 3.11.0, < 3.13](https://www.python.org/downloads/)
-   - [uv](https://docs.astral.sh/uv/getting-started/installation/)
-2. Clone this repository.
-3. Change directory to the new `/BuildingMOTIF` directory.
-4. Install dependencies and pre-commit. `uv sync` creates and manages the virtual environment
-   in `.venv` for you (development dependencies are included by default).
-    ```
-    uv sync --all-extras
-    uv run pre-commit install
-    ```
+Use Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+From a new directory, run the following commands.
 
-## Developing
-
-### Database
-Initialize a database by setting it in the `.env` file, then run the migrations. Note for Windows users, the following commands require a Unix shell, e.g. Bash.
-```
-set -o allexport; source .env; set +o allexport
-uv run alembic upgrade head
+```bash
+git clone --branch v2-develop https://github.com/NatLabRockies/BuildingMOTIF.git
+cd BuildingMOTIF
+uv sync --locked --python 3.11
+uv run --locked python -c "import buildingmotif; print(buildingmotif.__file__)"
 ```
 
-After making changes to the tables, you must make a new db migration.
-```
-uv run alembic revision -m "Description of Changes." --autogenerate
-```
+The printed path should point inside this checkout. The editable installation
+picks up Python source changes. Run `uv sync --locked` again when package
+metadata or the lockfile changes. For a shell session, use
+`source .venv/bin/activate` on Bash or `.venv\Scripts\Activate.ps1` on PowerShell.
 
-Additional changes may need to be made to the migration, so be sure to check it. [Read here](https://alembic.sqlalchemy.org/en/latest/autogenerate.html#auto-generating-migrations) for more information on alembic autogenerate migrations.
+The default environment includes the development group. Select optional
+features as needed, for example `uv sync --locked --extra knowledge` for
+[document retrieval](../guides/knowledge-retrieval.md). Use Python 3.11
+for the optional BACnet drivers that import `asyncore`.
 
-Uping the API
-```
-uv run python buildingmotif/api/app.py
-```
-API will run on localhost:5000
+## Use a local build in an application
 
-### Using Postgres
+For a quick test without changing the application's dependency files, use a
+separate environment with the local package installed.
 
-**In Development**: While we find SQLite much easier to use for development, there are reasons to use Postgres as the backend database for BuildingMOTIF during development.
-We recommend use of the `psycopg2-binary` package for interacting with Postgres for development. *This will be installed automatically as part of installing development dependencies with `uv sync`*.
-
-**In Production**: To use Postgres as the backend database in a production deployment, we recommend installation of BuildingMOTIF with the `postgres` feature (`pip install BuildingMOTIF[postgres]`).
-This will install the `psycopg2` library  which is [recommended over `psycopg2-binary` for production settings](https://pypi.org/project/psycopg2-binary/). If you are using BuildingMOTIF as a dependency in another project, make sure to include the `postgres` feature; for example, to add BuildingMOTIF to a [uv-based](https://docs.astral.sh/uv/) project, use `uv add BuildingMOTIF[postgres]`.
-
-## Continuous Integration
-
-The CI process for developers' local clones and the remote repository should be the same for reproduceability, i.e. the commands in the following files should be the same (with *slight* differences).
-
-- [.pre-commit-config.yaml](https://github.com/NREL/BuildingMOTIF/blob/develop/.pre-commit-config.yaml)
-- [ci.yml](https://github.com/NREL/BuildingMOTIF/tree/develop/.github/workflows/ci.yml)
-
-### Local
-
-Local CI is done automatically when comitting with `.pre-commit-config.yaml`, which runs *static* tests against staged files and generates fixes as possible. If the pre-commit checks fail the generated fixes can be inspected and staged as desired before attempting to commit again.
-
-
-The command below will test files and generate fixes to formatting errors in files (running without `-a` will only fix staged files) without generating a commit upon successful completion.
-```
-pre-commit run -a
+```bash
+client=$(mktemp -d)
+uv venv --python 3.11 "$client/.venv"
+uv pip install --python "$client/.venv/bin/python" --editable "$PWD"
+(cd "$client" && .venv/bin/python -c "import buildingmotif; print(buildingmotif.__file__)")
 ```
 
-Pre-commit commands can be run individually with the following commands. Configuration of `isort`, `black`, and `mypy` are done in [pyproject.toml](https://github.com/NREL/BuildingMOTIF/blob/develop/pyproject.toml) and configuration of `flake8` is done in [.flake8](https://github.com/NREL/BuildingMOTIF/blob/develop/.flake8).
-```
-uv run isort .
-uv run black .
-uv run flake8 buildingmotif
-uv run mypy --install-types --non-interactive --ignore-missing-imports
-```
+Running outside the checkout verifies that Python can import the installed
+package. For a shared project, pin a published commit as shown in
+[Start with v2](../README.md) and commit the project's lockfile.
+Review the [migration guide](../guides/v2-migration.md) when switching
+between versions.
 
-The above does not include *dynamic* testing (unit and integration), which can be run manually with the following command. To run tests with DEBUG prints add the `-o log_cli=true` argument to the command
-```
-uv run pytest
-```
+## Test changes
 
-### Remote
+From the repository root, start with a few offline examples and unit tests.
 
-Remote CI is done with a GitHub Action from the `ci.yml` workflow.
-
-## Documenting
-Documentation can be built locally with the following commands, which will make the HTML files in the `docs/build/html/` directory.
-
-```
-uv run jupyter-book config sphinx ./docs/
-uv run sphinx-build ./docs ./docs/_build/html -b html
+```bash
+uv run --locked pytest -q tests/unit/test_agent_skill.py tests/unit/dataclasses/test_composition.py
+uv run --locked flake8 buildingmotif
+uv run --locked mypy --ignore-missing-imports
 ```
 
-## Building and Publishing
+Use `uv run --locked pre-commit install` to install the Git hooks locally.
+`uv run --locked pre-commit run --all-files` can update formatting. Inspect
+the diff before committing. The [CI workflow](https://github.com/NatLabRockies/BuildingMOTIF/blob/v2-develop/.github/workflows/ci.yml)
+lists the full unit, integration, library and BACnet jobs. Some require
+optional dependencies, external services or a network connection.
+
+## Run a local API or change the database schema
+
+In-memory modeling needs no database configuration. To try the API with
+a new SQLite catalog, run `uv run --locked buildingmotif serve --db sqlite:///plant.db`.
+See the [CLI reference](cli_tool.md) for graph storage and bind options.
+
+For an existing deployment, back up the SQL catalog and its graph store
+together before changing the schema. Set `DB_URI` for the intended catalog
+and run `uv run --locked alembic upgrade head` from the checkout. When
+changing table definitions, generate a candidate migration with
+`uv run --locked alembic revision --autogenerate -m "Describe the schema change"`.
+Review the generated migration and test it on a copy of the catalog.
+
+PostgreSQL development uses `psycopg2-binary` from the development group.
+To build a deployment with `psycopg2`, select the `postgres` extra and omit
+the development group. Supply a persistent graph store directory for each
+catalog.
+
+## Build documentation
+
+The book uses Jupyter Book 0.15 and Sphinx. For a local HTML review with
+notebook execution disabled, run these commands from the checkout.
+
+```bash
+uv run --locked jupyter-book config sphinx docs/
+uv run --locked sphinx-build -b html -D nb_execution_mode=off docs docs/_build/html
 ```
-# build the sdist and wheel into dist/
-uv build
 
-# publish (uv reads credentials from UV_PUBLISH_TOKEN or --token)
-uv publish
-```
+Open `docs/_build/html/index.html`. The first command regenerates
+`docs/conf.py` from `docs/_config.yml`. Omitting `-D nb_execution_mode=off`
+enables the configured notebook execution. Prepare the required services
+and ontology inputs before running those examples.
 
-## Web App
+## Build packages and run the web app
 
-1. [Download Node.js](https://nodejs.org/en/download/)
-2. [Install Angular](https://angular.io/guide/setup-local)
-3. See [buildingmotif-app/README.md](https://github.com/NREL/BuildingMOTIF/blob/main/buildingmotif-app/README.md)
+`uv build` writes the source distribution and wheel into `dist/`.
+Both include the [agent skill](../guides/agent-skill.md).
 
-
-## Running on Docker
-1. Ensure `.env` contains the correct database information.
-
-2. Up containers with docker-compose.
-    ```
-    docker-compose up --build
-    ```
-3. The api can now be reached at http://localhost:5000 and the app can be reached but http://localhost:4200.
+See the [web app README](https://github.com/NatLabRockies/BuildingMOTIF/blob/v2-develop/buildingmotif-app/README.md)
+for frontend development. The checkout's Compose configuration expects
+database settings in `.env` and an external volume named `buildingmotif-db`.
+Create the volume with `docker volume create buildingmotif-db` for a new
+installation. Run `docker compose up --build` to start the API on port 5000
+and the app on port 4200.

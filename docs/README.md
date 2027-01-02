@@ -1,30 +1,71 @@
 # BuildingMOTIF
 
-> **v2 storage change**  Pass `store=bm` for database operations. Read the [migration guide](guides/v2-migration.md) before upgrading.
-
 [![codecov](https://codecov.io/gh/NatLabRockies/BuildingMOTIF/branch/main/graph/badge.svg?token=HAFSYH45NX)](https://codecov.io/gh/NatLabRockies/BuildingMOTIF)
 [![Documentation Status](https://readthedocs.org/projects/buildingmotif/badge/?version=latest)](https://buildingmotif.readthedocs.io/en/latest/?badge=latest)
 ![PyPI](https://img.shields.io/pypi/v/buildingmotif)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/buildingmotif)
 
-> *Enabling the enabling technology of semantic interoperability.*
+BuildingMOTIF is a Python toolkit for building and checking RDF models of
+buildings and water treatment systems. Use libraries to share vocabulary,
+SHACL requirements and templates. A model holds the assertions about a
+particular site. You can try changes in memory and save a selected result.
 
-Semantic Interoperability in buildings through standardized semantic metadata is crucial in unlocking the value of the abundant and diverse networked data in buildings, avoiding subsequent data incompatibility/interoperability issues, and paving the way for advanced building technologies like Fault Detection and Diagnostics (FDD), real-time energy optimization, other energy management information systems ([EMIS](https://www.energy.gov/eere/femp/what-are-energy-management-information-systems)), improved HVAC controls, and grid-integrated energy efficient building ([GEB](https://www.energy.gov/eere/buildings/grid-interactive-efficient-buildings)) technologies, all of which are needed to fully de-carbonize buildings.
+## Start with v2
 
-Utilizing the capabilities of [Semantic Web](https://www.w3.org/standards/semanticweb/), it is possible to standardize building metadata in structured, expressive, and machine-readable way, but at the same time it is very important to make it easier to implement for field practitioners without advanced knowledge in computer science. ***Building Metadata OnTology Interoperability Framework (BuildingMOTIF)*** bridges that gap between theory and practice, by offering a toolset for building metadata creation, storage, visualization, and validation. It is offered in the form of a SDK with easy-to-use APIs, which abstract the underlying complexities of [RDF](https://www.w3.org/RDF/) graphs, database management, [SHACL](https://www.w3.org/TR/shacl/) validation, and interoperability between different metadata schemas/ontologies. It also supports connectors for easier integration with existing metadata sources (e.g., Building Automation System data, design models, existing metadata models, etc.) which are available at different phases of the building life-cycle.
+This guide describes the `v2-develop` branch. If you are upgrading an
+application, read [the migration guide](guides/v2-migration.md) first.
+Database operations take an explicit store.
 
-The objectives of the ***BuildingMOTIF*** toolset are to (1) lower costs, reduce installation time, and improve delivered quality of building controls and services for building owners and occupants, (2) enable a simpler and more easily verifiable procurement process for products and services for building managers, and (3) open new business opportunities for service providers, by removing knowledge barriers for parties implementing building controls and services.
+From a [v2 checkout](reference/developer_documentation.md), run
+`uv sync --locked` and activate the environment. To use this revision in
+another uv project, pin the Git commit you tested. For example, this
+revision includes the skill installer.
 
-Currently, ***BuildingMOTIF*** is planned to support [Brick](https://brickschema.org/) Schema, [Project Haystack](https://project-haystack.org/), and the upcoming [ASHRAE 223P](https://www.ashrae.org/about/news/2018/ashrae-s-bacnet-committee-project-haystack-and-brick-schema-collaborating-to-provide-unified-data-semantic-modeling-solution) standard, and to offer both UI and underlying SDK with tutorials and reference documentation to be useful for different levels of expertise of users for maximum adoption.
+```bash
+uv add "buildingmotif @ git+https://github.com/NatLabRockies/BuildingMOTIF.git@64f1e0ab072d8ce677dec6cc44bb710c55faf09a"
+```
 
-# Documentation
+## Try an edit without changing the model
 
-[Documentation](https://buildingmotif.readthedocs.io/) is organized into sections for *References*, *Tutorials*, *Guides*, and *Explanations* following the framework Diataxis[^1].
+This offline example uses one local requirement. Every pump needs a label.
 
-[^1]: https://diataxis.fr/
+```python
+from rdflib import Graph, Literal, Namespace, RDF, RDFS
+from buildingmotif import Library, Model, Patch
 
-# Using BuildingMOTIF with an AI coding agent
+site = Namespace("urn:plant:")
+shapes = Graph().parse(data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+    <urn:LabelRule> a sh:PropertyShape ; sh:targetClass <urn:plant:Pump> ;
+        sh:path rdfs:label ; sh:minCount 1 .
+""", format="turtle")
+model = Model(str(site), libraries=[Library.in_memory("requirements", shapes)])
+model.add((site.P1, RDF.type, site.Pump))
 
-The v2 skill in `.agents/skills/buildingmotif/` helps coding agents explore
-vocabularies, build models, compare edits and trace assertions to source
-evidence. [Try the offline examples or use the skill in another project](guides/agent-skill.md).
+base = model.analyze()
+issue, = base.findings
+edit = Patch.add(site.P1, RDFS.label, Literal("Feed pump"))
+trial = base.evaluate(edit)
+assert trial.conforms and trial.resolved == (issue,)
+assert (site.P1, RDFS.label, None) not in model.graph
+```
+
+The trial shows that the proposed label satisfies the requirement. Use a
+schedule or other source to establish the actual name. For a supported
+edit, `candidate = model.apply(edit)` returns a separate model.
+
+For an end-to-end example, [build a small office model](tutorials/model_creation.md),
+[validate it](tutorials/model_validation.md) and [correct it using a point list](tutorials/model_correction.md).
+
+## Choose a task
+
+| Goal | Start here |
+|---|---|
+| Build a model, compare alternatives and save a result | [Templates, patches and stores](tutorials/composition.md) |
+| Find a term or follow a relationship between two classes | [Vocabulary and paths](tutorials/vocabulary.md) |
+| Turn a point list into triples | [CSV import](guides/csv-import.md) |
+| Explain a failed check or try a repair | [Validation and repair](tutorials/pyshifty_validation_repair.md) |
+| Cite a source cell or search a document | [Evidence](tutorials/evidence.md) and [retrieval](guides/knowledge-retrieval.md) |
+| Work with a coding agent | [Install the skill](guides/agent-skill.md) and [try the point list exercises](guides/point-list-exercises.md) |
+| Use the command line or look up API details | [CLI](reference/cli_tool.md) and [Python reference](reference/apidoc/index.rst) |

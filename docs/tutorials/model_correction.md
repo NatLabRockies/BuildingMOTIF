@@ -10,120 +10,111 @@ kernelspec:
   language: python
   name: python3
 ---
-
 # Model Correction
 
-Validation identifies gaps; it does not prove which real-world fact should be
-added. Use repair proposals to understand the smallest possible change, check
-that change against your source evidence, then apply it and validate again.
-
-This tutorial continues from the model-validation tutorial. It uses the default
-`pyshifty` engine, whose validation result contains structured failures and
-soundness-gated repair proposals.
+The controls application needs a supply air temperature measurement. Use
+validation to locate the missing relationship and a point list to decide
+what to assert.
 
 ## Setup
 
+Read `office-with-coil.ttl` from [model validation](model_validation.md).
+To start here from a checkout, run from `docs/tutorials` to use the
+included `tutorial2_model.ttl`. Reattach the controls requirement so we
+can investigate it on its own.
+
 ```{code-cell}
-from rdflib import Namespace
+from pathlib import Path
+from rdflib import Graph, Namespace, RDF
+from buildingmotif import Library, Model
+from buildingmotif.namespaces import BRICK
 
-from buildingmotif import BuildingMOTIF
-from buildingmotif.dataclasses import Library, Model
-
-bm = BuildingMOTIF("sqlite://")
+source = Path("office-with-coil.ttl")
+if not source.exists():
+    source = Path("tutorial2_model.ttl")
+model = Model.from_file(str(source), in_memory=True)
 BLDG = Namespace("urn:bldg/")
-model = Model.create(BLDG, description="A simple building model", store=bm)
-
-# `constraints` and Brick ship with BuildingMOTIF. Guideline 36 is a
-# repository library, so this tutorial expects a checkout for that directory.
-Library.from_ontology("constraints/constraints.ttl", store=bm)
-Library.from_ontology("brick/Brick.ttl", run_shacl_inference=False, store=bm)
-Library.from_directory("../../libraries/ashrae/guideline36", store=bm)
-
-model.graph.parse("tutorial2_model.ttl", format="turtle")
-manifest = Library.from_ontology("tutorial2_manifest.ttl", store=bm)
-model.manifest.add(manifest)
-```
-
-## Read the current failures
-
-```{code-cell}
-ctx = model.validate()
-print("Conforms?", ctx.conforms)
-
-for focus, failures in ctx.diffset.items():
-    print(focus or "the whole model")
-    for failure in failures:
-        print(" -", failure.reason())
-```
-
-Each failure concerns one focus node and one requirement. Fix one at a time:
-adding a missing part can activate requirements on that new part, while another
-repair can make later failures disappear.
-
-## Review proposals before changing data
-
-The default engine exposes proposals on each failure. A proposal may reuse an
-existing node, add a small graph, or (for constraints such as `sh:not`) delete
-a graph. `is_sound` means it introduces no new SHACL violation; it is not
-evidence that the proposed equipment or point exists in the building.
-
-```{code-cell}
 ahu = BLDG["Core_ZN-PSC_AC"]
-failure = next(iter(ctx.get_diffs_for_entity(ahu)))
-
-for proposal in failure.proposals():
-    print(
-        proposal.origin,
-        "sound=", proposal.is_sound,
-        "progress=", proposal.is_progress,
-        "reuses=", sorted(map(str, proposal.reused_nodes)),
-        "adds=", len(proposal.additions),
-        "deletes=", len(proposal.deletions),
-    )
+assert (ahu, RDF.type, BRICK.AHU) in model.graph
 ```
-
-Use the proposal as a question for the source documents: for example, “Does
-this AHU really have this supply fan, and what is its identifier?” Do not use a
-generated identifier merely to make validation pass.
-
-## Preview, confirm, apply, re-validate
-
-Previewing is read-only. It shows the validation run that would result from a
-proposal without changing the model.
 
 ```{code-cell}
-selected = failure.proposals()[0]
-preview = ctx.preview(selected)
-print("Would conform?", preview.conforms)
+controls = Library.in_memory("urn:office:controls", Graph().parse(data="""
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix brick: <https://brickschema.org/schema/Brick#> .
+    <urn:office:controls#AHU> a sh:NodeShape ;
+        sh:targetClass brick:AHU ;
+        sh:property [
+            sh:path brick:hasPoint ;
+            sh:qualifiedValueShape [ sh:class brick:Supply_Air_Temperature_Sensor ] ;
+            sh:qualifiedMinCount 1
+        ] .
+""", format="turtle"))
+model.manifest.add(controls)
+base = model.analyze()
+assert not base.report.conforms
+issue = next(f for f in base.report.findings if f.focus == ahu)
+print(issue.path, issue.message)
 ```
 
-After confirming the assertion from project evidence, apply its delta to the
-model and immediately validate again. The explicit loop makes the state change
-visible, including deletions.
+## Review possible edits
+
+`analyze()` takes a snapshot. Each call to `base.evaluate(patch)` tries
+an independent edit to that snapshot. A finding may have no unique
+repair witness, or the engine may offer no usable proposals.
 
 ```{code-cell}
-# Only run this after checking the proposal against source evidence.
-for triple in selected.deletions:
-    model.graph.remove(triple)
-model.add_graph(selected.additions)
-
-ctx = model.validate()
-print("Conforms after the confirmed change?", ctx.conforms)
+if base.explain(issue) is not None:
+    for proposal in base.repairs(issue, limit=3):
+        if proposal.is_blocked:
+            continue
+        preview = base.evaluate(proposal.patch)
+        print(proposal.origin, preview.is_progress, preview.is_sound)
+        print(list(proposal.additions), list(proposal.deletions))
 ```
 
-## Turn a chosen addition into a template
+A sound proposal introduces no new violations. Check the identifiers
+against the source before accepting a proposal. For example, reusing the
+zone temperature sensor would conflate two measurements. For a repeated
+pattern, `proposal.as_template()` can turn additions into a template.
+A deletion-only proposal returns `None`.
 
-For a reusable correction pattern, lift a selected addition into a template.
-Freshly minted repair nodes become template parameters; the original focus and
-reused nodes stay concrete. A deletion-only proposal has no template body and
-returns `None`.
+## Confirm the point and its relationship
+
+This sample point list identifies the sensor and its owner. Preserve the
+source cells for both claims. The site convention maps each tag to an IRI
+in the building namespace.
 
 ```{code-cell}
-repair_template = selected.as_template()
-if repair_template is not None:
-    print(repair_template.name)
-    print(sorted(repair_template.parameters))
+from buildingmotif import Patch
+from buildingmotif.ingresses import CSVIngress
+
+schedule = CSVIngress(
+    data="Equipment,Tag,Description\nCore_ZN-PSC_AC,Core_ZN-PSC_AC-SAT,Supply air temperature\n",
+    source_id="office-points",
+)
+row, = schedule.records
+assert BLDG[row.fields["Equipment"]] == ahu
+sensor = BLDG[row.fields["Tag"]]
+kind = (sensor, RDF.type, BRICK.Supply_Air_Temperature_Sensor)
+link = (ahu, BRICK.hasPoint, sensor)
+edit = Patch.add(kind).add(link)
+edit = edit.cite(kind, row.refs["Tag"], row.refs["Description"])
+edit = edit.cite(link, row.refs["Equipment"], row.refs["Tag"])
 ```
 
-Templates make a repeated, evidence-backed pattern easier to fill. They do not
-replace the need to confirm every building-specific identifier and relationship.
+## Preview and apply
+
+```{code-cell}
+trial = base.evaluate(edit)
+assert trial.is_progress and trial.is_sound and trial.conforms
+corrected = model.apply(edit)
+assert corrected.validate().conforms
+assert link in corrected.graph and link not in model.graph
+```
+
+`model.apply` returns an independent model. Continue with `corrected`
+or evaluate another patch against `trial.after`. Save the
+[citations](evidence.md) with your application's edit history if you need
+to show reviewers why the two assertions were added. When publishing,
+check the complete set of requirements again.
