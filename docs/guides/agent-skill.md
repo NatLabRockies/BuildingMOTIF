@@ -5,6 +5,35 @@ use models, libraries, templates, vocabulary, validation, edits and evidence.
 It works with any coding agent that can read files and run Python. The
 examples also run directly without an agent.
 
+## Install for Pi
+
+Run the command in the Python environment you want the agent to use. Both
+an installed wheel and an editable v2 checkout include the skill.
+
+```bash
+buildingmotif skill install --pi
+```
+
+For a local checkout, run `.venv/bin/buildingmotif skill install --pi` from
+its root. The command adds the installing interpreter's path to the skill
+instructions. Using that environment's Python keeps an editable checkout
+live. Activate the same environment before starting Pi if you also want
+bare `python` commands to use it.
+
+Pi reads the installed copy from `~/.pi/agent/skills/buildingmotif` or
+`$PI_CODING_AGENT_DIR/skills/buildingmotif` when set. Start Pi with your
+usual provider or run `/reload` in an existing session. In a directory
+with a point list, try the following prompt.
+
+```text
+/skill:buildingmotif Use CSVIngress to inspect points.csv. Identify duplicate tags and cite source rows. Leave the file unchanged.
+```
+
+The installer leaves provider settings alone. Repeating an identical
+installation is safe. To change interpreters or refresh the skill files,
+move the previous skill directory outside the skills tree and run the
+command again. This preserves any local edits.
+
 ## Try it in this checkout
 
 From the repository root with the locked v2 environment installed, run
@@ -43,18 +72,14 @@ uses the permissions of the Python process.
 
 ## Use the skill in another project
 
-Install the Python package from the matching v2 revision in the project's
-environment. The skill is a separate directory in the source tree. Copy the
-entire directory so the relative links, examples and helper script travel
-with it. For example, from a project that uses `.agents/skills/` and has
-no existing BuildingMOTIF skill, run the following with the local checkout path.
+For a project with a different skill discovery directory, specify its
+parent skills directory. The installer creates the `buildingmotif` directory
+under it, including the examples, references and ontology helper.
 
 ```bash
-src=/path/to/BuildingMOTIF-v2
-mkdir -p .agents/skills
-test ! -e .agents/skills/buildingmotif && cp -R "$src/.agents/skills/buildingmotif" .agents/skills/
+buildingmotif skill install --dir .agents/skills
 ```
 
-If the agent uses a different discovery location, place the directory there
-or point the agent directly at `SKILL.md`. No integration with a particular
-agent loop, retrieval service or model provider is required.
+The installed copy contains a machine-specific interpreter path. For a
+portable copy, use the original `.agents/skills/buildingmotif/` directory
+from the checkout and configure Python separately on each machine.

@@ -110,8 +110,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["buildingmotif"]
 
+[tool.hatch.build.targets.wheel.force-include]
+".agents/skills/buildingmotif" = "buildingmotif/resources/skill"
+
 [tool.hatch.build.targets.sdist]
-include = ["buildingmotif", "migrations", "docs/README.md", "LICENSE"]
+include = [".agents/skills/buildingmotif", "buildingmotif", "migrations", "docs/README.md", "LICENSE"]
 
 [tool.black]
 extend-exclude = "docs/conf.py"

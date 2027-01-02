@@ -5,6 +5,15 @@ The `buildingmotif` command line tool will be available upon [installing Buildin
 - library loading
 - running an API server
 - BACnet Scanning
+- [agent skill installation](../guides/agent-skill.md)
+
+## Agent skill installation
+
+Use `buildingmotif skill install --pi` for Pi or
+`buildingmotif skill install --dir PATH` for another skills directory.
+This copies the skill with the current interpreter path and requires no database.
+
+## Database configuration
 
 ```{important}
 Don't forget to set the `$DB_URI` variable (or supply the `-d`  option on the CLI tool) to make sure the CLI tool interacts with the right BuildingMOTIF database!

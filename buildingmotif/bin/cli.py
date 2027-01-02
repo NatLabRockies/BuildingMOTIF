@@ -38,6 +38,34 @@ def subcommand(*subparser_args, parent=subparsers):
     return decorator
 
 
+def install_skill_command(args):
+    from buildingmotif.bin.skill import install_skill, pi_skills_dir
+
+    try:
+        dest = install_skill(pi_skills_dir() if args.pi else args.directory)
+    except (ValueError, OSError) as exc:
+        skill_install.error(str(exc))
+    print(f"BuildingMOTIF skill: {dest}")
+    print(f"Python: {sys.executable}")
+    if args.pi:
+        print("In Pi, use /reload and then /skill:buildingmotif")
+
+
+skill = subparsers.add_parser("skill", help="Manage the BuildingMOTIF agent skill")
+skill_install = skill.add_subparsers(dest="action", required=True).add_parser(
+    "install", help="Install the skill for this Python environment"
+)
+target = skill_install.add_mutually_exclusive_group(required=True)
+target.add_argument("--pi", action="store_true", help="Install into Pi's user skills")
+target.add_argument(
+    "--dir",
+    dest="directory",
+    type=Path,
+    help="Parent skills directory, e.g. .agents/skills",
+)
+skill_install.set_defaults(func=install_skill_command)
+
+
 def get_db_uri(args) -> str:
     """
     Fetches the db uri from args, or prints the usage

@@ -55,3 +55,65 @@ def test_inspect_ontology_scope_and_iris(
     output = capsys.readouterr().out
     assert "IRI: urn:plant:Pump" in output
     assert ("IRI: urn:other:Pump" in output) == include_imports
+
+
+def test_install_pi_from_current_python(tmp_path, monkeypatch):
+    import shlex
+
+    from buildingmotif.bin.cli import app
+
+    monkeypatch.chdir(tmp_path)
+    agent = tmp_path / "pi home"
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent))
+    monkeypatch.setattr(sys, "argv", ["buildingmotif", "skill", "install", "--pi"])
+    app()
+    installed = agent / "skills" / "buildingmotif"
+    entry = (installed / "SKILL.md").read_text(encoding="utf-8")
+    assert entry.startswith("---\nname: buildingmotif\n")
+    assert shlex.quote(sys.executable) in entry
+    for path in SKILL.rglob("*"):
+        if (
+            path.is_file()
+            and path.suffix in {".py", ".md", ".yaml"}
+            and path.name != "SKILL.md"
+        ):
+            assert (
+                installed / path.relative_to(SKILL)
+            ).read_bytes() == path.read_bytes()
+    app()  # identical installs are harmless
+    runpy.run_path(str(installed / "examples" / "point_units.py"), run_name="__main__")
+
+
+def test_pi_default_directory(tmp_path, monkeypatch):
+    from buildingmotif.bin.skill import pi_skills_dir
+
+    monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert pi_skills_dir() == tmp_path / ".pi" / "agent" / "skills"
+
+
+def test_install_keeps_local_edits(tmp_path, monkeypatch, capsys):
+    from buildingmotif.bin.cli import app
+
+    monkeypatch.setattr(
+        sys, "argv", ["buildingmotif", "skill", "install", "--dir", str(tmp_path)]
+    )
+    app()
+    ref = tmp_path / "buildingmotif" / "references" / "repair.md"
+    ref.write_text("Local notes", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        app()
+    assert exc.value.code != 0
+    assert "Existing skill differs" in capsys.readouterr().err
+    assert ref.read_text(encoding="utf-8") == "Local notes"
+
+
+def test_install_preserves_symlink(tmp_path):
+    from buildingmotif.bin.skill import install_skill
+
+    link = tmp_path / "buildingmotif"
+    link.symlink_to(tmp_path / "missing", target_is_directory=True)
+    with pytest.raises(FileExistsError):
+        install_skill(tmp_path)
+    assert link.is_symlink()
+    assert not link.exists()
