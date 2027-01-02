@@ -27,7 +27,7 @@ from buildingmotif.building_motif.building_motif import require_store
 from buildingmotif.database.errors import LibraryNotFound
 from buildingmotif.dataclasses.library import Library
 from buildingmotif.dataclasses.shape_collection import ShapeCollection
-from buildingmotif.ontology_environment import OntologyImportsNotFound
+from buildingmotif.ontology_environment import RETIRED_SPL, OntologyImportsNotFound
 from buildingmotif.utils import combine_graphs
 
 if TYPE_CHECKING:
@@ -457,6 +457,7 @@ class Manifest:
         # added with import_depth=0.
         if self._model._bm is None:
             known = set(self.imports) | set(graph.subjects(RDF.type, OWL.Ontology))
+            known.add(RETIRED_SPL)
             missing = {
                 str(iri) for iri in graph.objects(None, OWL.imports) if iri not in known
             }
@@ -531,6 +532,8 @@ class Manifest:
             for imported in library.get_shape_collection().graph.objects(
                 None, OWL.imports
             ):
+                if imported == RETIRED_SPL:
+                    continue
                 queue.append((str(imported), -1 if depth < 0 else depth - 1))
         return found
 

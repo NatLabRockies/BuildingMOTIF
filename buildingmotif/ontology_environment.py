@@ -17,8 +17,18 @@ __all__ = [
     "BuildingMOTIFGraphStore",
     "OntologyEnvironment",
     "OntologyImportsNotFound",
+    "RETIRED_SPL",
     "UnresolvedImportError",
 ]
+
+
+RETIRED_SPL = rdflib.URIRef("http://spinrdf.org/spl")
+_EMPTY_PATH = Path(__file__).resolve().parent / "resources" / "ignored-import.ttl"
+_EMPTY_IMPORT = _EMPTY_PATH.as_uri()
+
+
+def _members(names: Iterable[str]) -> list[str]:
+    return [name for name in names if name != _EMPTY_IMPORT]
 
 
 class OntologyImportsNotFound(Exception):
@@ -70,6 +80,18 @@ class OntologyEnvironment:
         else:
             self.env = self._connect_recovering(str(path), store, options)
 
+        if _EMPTY_IMPORT in self.env or str(RETIRED_SPL) in self.env.missing_imports():
+            self._bind_retired_import()
+
+    def _bind_retired_import(self) -> None:
+        # OntoEnv 0.7 applies exclude_ontologies *after* fetching. A local
+        # alias also prevents indirect downloads and works in strict mode.
+        if str(RETIRED_SPL) in self.env:
+            return
+        if _EMPTY_IMPORT not in self.env:
+            self.env.add(str(_EMPTY_PATH), fetch_imports=False)
+        self.env.add_alias(str(RETIRED_SPL), _EMPTY_IMPORT)
+
     @staticmethod
     def _connect_recovering(
         path: str, store: Optional["BuildingMOTIFGraphStore"], options: Dict[str, Any]
@@ -102,11 +124,19 @@ class OntologyEnvironment:
         fetch_imports: bool = True,
         overwrite: bool = True,
     ) -> str:
-        return self.env.add(
+        if fetch_imports:
+            self._bind_retired_import()
+        name = self.env.add(
             str(source) if isinstance(source, Path) else source,
             overwrite=overwrite,
             fetch_imports=fetch_imports,
         )
+        # An explicitly supplied local copy takes precedence over our alias.
+        if name == str(RETIRED_SPL) and self.env.resolve_alias(name) == _EMPTY_IMPORT:
+            self.env.remove_alias(name)
+        if not fetch_imports and str(RETIRED_SPL) in self.env.missing_imports(name):
+            self._bind_retired_import()
+        return name
 
     def namespaces(self, ontology: str) -> Dict[str, str]:
         """Prefix bindings declared by this catalog member."""
@@ -138,7 +168,7 @@ class OntologyEnvironment:
             rewrite_sh_prefixes=False,
             recursion_depth=recursion_depth,
         )
-        return graph, list(names)
+        return graph, _members(names)
 
     def closure_names(self, ontology: str, recursion_depth: int = -1) -> list[str]:
         """The names in an ontology's imports closure, without building a graph.
@@ -146,7 +176,9 @@ class OntologyEnvironment:
         Use this instead of :meth:`closure_copy` when callers only need the
         ontology names. It avoids building a merged RDF graph.
         """
-        return list(self.env.list_closure(ontology, recursion_depth=recursion_depth))
+        return _members(
+            self.env.list_closure(ontology, recursion_depth=recursion_depth)
+        )
 
     def iter_closure_triples(
         self, ontology: str, recursion_depth: int = -1
@@ -160,13 +192,20 @@ class OntologyEnvironment:
         recursion_depth: int = -1,
         fetch_missing: bool = False,
     ) -> Tuple[rdflib.Graph, list[str]]:
+        if fetch_missing or (None, rdflib.OWL.imports, RETIRED_SPL) in graph:
+            self._bind_retired_import()
         result, names = self.env.get_dependencies(
             graph,
             graph_name=graph_name,
             recursion_depth=recursion_depth,
             fetch_missing=fetch_missing,
         )
-        return self._copy_graph(result), list(names)
+        # get_dependencies synthesizes a root declaration even for an empty file.
+        copied = self._copy_graph(result)
+        copied.remove(
+            (rdflib.URIRef(_EMPTY_IMPORT), rdflib.RDF.type, rdflib.OWL.Ontology)
+        )
+        return copied, _members(names)
 
     def import_dependencies(
         self,
@@ -174,21 +213,26 @@ class OntologyEnvironment:
         recursion_depth: int = -1,
         fetch_missing: bool = False,
     ) -> list[str]:
-        return list(
-            self.env.import_dependencies(
-                graph,
-                recursion_depth=recursion_depth,
-                fetch_missing=fetch_missing,
-            )
+        if fetch_missing or (None, rdflib.OWL.imports, RETIRED_SPL) in graph:
+            self._bind_retired_import()
+        names = self.env.import_dependencies(
+            graph,
+            recursion_depth=recursion_depth,
+            fetch_missing=fetch_missing,
         )
+        return _members(names)
 
     def missing_imports(
         self, ontology_or_graph: Optional[Union[str, rdflib.Graph]] = None
     ) -> list[str]:
-        return list(self.env.missing_imports(ontology_or_graph))
+        return [
+            name
+            for name in self.env.missing_imports(ontology_or_graph)
+            if name != str(RETIRED_SPL)
+        ]
 
     def ontology_names(self) -> list[str]:
-        return list(self.env.get_ontology_names())
+        return _members(self.env.get_ontology_names())
 
     def knows(self, ontology: str) -> bool:
         """Whether ontoenv can resolve ``ontology``.

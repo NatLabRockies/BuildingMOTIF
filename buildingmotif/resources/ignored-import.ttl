@@ -1,0 +1,2 @@
+# Intentionally empty. OntoEnv uses this file's URI for the local alias
+# target, so the ignored import contributes no triples to any closure.

@@ -16,6 +16,7 @@ from rdflib.term import Node
 from buildingmotif.building_motif.building_motif import creation_store, require_store
 from buildingmotif.namespaces import BMOTIF, OWL, SH
 from buildingmotif.ontology_environment import (
+    RETIRED_SPL,
     OntologyImportsNotFound,
     UnresolvedImportError,
 )
@@ -173,7 +174,8 @@ class ShapeCollection:
             missing = {
                 str(iri)
                 for iri in self.graph.objects(None, OWL.imports)
-                if (iri, RDF.type, OWL.Ontology) not in self.graph
+                if iri != RETIRED_SPL
+                and (iri, RDF.type, OWL.Ontology) not in self.graph
             }
             if recursive_limit and missing and error_on_missing_imports:
                 raise OntologyImportsNotFound(missing)
@@ -262,6 +264,8 @@ class ShapeCollection:
                 imports_closure = copy_graph(self.graph)
 
             for dependency in self.graph.objects(predicate=rdflib.OWL.imports):
+                if dependency == RETIRED_SPL:
+                    continue
                 try:
                     dependency_graphs[
                         str(dependency)

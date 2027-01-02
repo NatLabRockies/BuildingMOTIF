@@ -60,6 +60,12 @@ Removal never cascades. If you remove a library, its imports stay in the
 manifest until you remove them too. Inspect `library_names` to see the
 selection without loading any members.
 
+The retired import `http://spinrdf.org/spl` contributes no rules by default.
+BuildingMOTIF uses an OntoEnv alias to a local, empty ontology when SPL is
+unavailable. This avoids a download even for transitive imports. The source
+graph keeps its `owl:imports` triple. The empty ontology stays out of model
+manifests. Other import IRIs are checked as usual.
+
 ## Handle missing libraries
 
 An unknown name raises `ManifestLibraryNotFound` at addition time. Pass
