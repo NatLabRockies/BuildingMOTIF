@@ -63,10 +63,18 @@ Or try a question that only needs the vocabulary.
 > relationships example. Explain which direction each edge goes and what
 > the data would need to show for P1 to reach F1.
 
-For a project model, provide the relevant files, allowed evidence sources
-and desired output. For example, ask for a report of issues in `plant.ttl`
-against `requirements.ttl`, or request a candidate graph and a comparison
-with the original. The caller chooses the execution environment, permissions
+For a project model, name the vocabulary and expected deliverable.
+
+> /skill:buildingmotif Create a WaTr model from points.csv. Write draft.ttl
+> with the site's ontology declaration and selected imports. Validate the
+> saved file using its imports. Report missing definitions and unmapped rows.
+
+The model carries the ontology IRIs. Validation also needs access to the
+definitions. The skill includes `scripts/validate_model.py`, which accepts
+`--ontology PATH` for each local ontology or `--fetch-imports` for trusted
+sources. No separate requirements file is needed.
+
+The caller chooses the execution environment, permissions
 and review policy. A model fork isolates graph edits. Code execution still
 uses the permissions of the Python process.
 

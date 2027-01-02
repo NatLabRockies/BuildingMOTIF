@@ -117,3 +117,75 @@ def test_install_preserves_symlink(tmp_path):
         install_skill(tmp_path)
     assert link.is_symlink()
     assert not link.exists()
+
+
+def test_skill_generates_model_with_imports(tmp_path, monkeypatch):
+    from rdflib import OWL, RDF, Graph, URIRef
+
+    monkeypatch.chdir(tmp_path)
+    entry = (SKILL / "SKILL.md").read_text()
+    code = entry.split("```python\n", 1)[1].split("```", 1)[0]
+    exec(code, {})
+    data = Graph().parse("draft.ttl")
+    (root,) = data.subjects(RDF.type, OWL.Ontology)
+    assert (
+        root,
+        OWL.imports,
+        URIRef("https://watermetadata.org/ontology/0.3.rc2/watr"),
+    ) in data
+    assert (
+        URIRef("urn:plant:C1"),
+        RDF.type,
+        URIRef("https://watermetadata.org/ontology/watr#Clarifier"),
+    ) in data
+
+
+def test_validate_saved_model_imports(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    script = SKILL / "scripts" / "validate_model.py"
+    header = """
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        @prefix : <urn:plant:> .
+    """
+    model = tmp_path / "draft.ttl"
+    ontology = tmp_path / "local.ttl"
+    ontology.write_text(
+        header
+        + """
+        :library a owl:Ontology .
+        :Label a sh:PropertyShape ; sh:targetClass :Pump ;
+            sh:path :name ; sh:minCount 1 .
+    """
+    )
+
+    def run(*args, status):
+        monkeypatch.setattr(sys, "argv", [str(script), str(model), *args])
+        with pytest.raises(SystemExit) as result:
+            runpy.run_path(str(script), run_name="__main__")
+        assert result.value.code == status
+        return capsys.readouterr()
+
+    model.write_text(header + ":P1 a :Pump .")
+    assert "owl:Ontology" in run(status=2).err
+    model.write_text(header + ":plant a owl:Ontology . :P1 a :Pump .")
+    assert "owl:imports" in run(status=2).err
+    model.write_text(
+        header + ":plant a owl:Ontology ; owl:imports :library . :P1 a :Pump ."
+    )
+    assert "urn:plant:library" in run(status=2).err
+    failed = run("--ontology", str(ontology), status=1)
+    assert "urn:plant:P1" in failed.out
+    model.write_text(model.read_text() + ' :P1 :name "Feed pump" .')
+    assert "SHACL conforms True" in run("--ontology", str(ontology), status=0).out
+    model.write_text(
+        model.read_text().replace(":library", "<" + ontology.as_uri() + ">")
+    )
+    ontology.write_text(
+        ontology.read_text().replace(":library", "<" + ontology.as_uri() + ">")
+    )
+    assert "SHACL conforms True" in run("--fetch-imports", status=0).out
+    model.write_text(model.read_text().replace(":Pump", ":Unrelated"))
+    assert "urn:plant:Unrelated" in run("--fetch-imports", status=0).out
+    ontology.write_text(header + f"<{ontology.as_uri()}> a owl:Ontology .")
+    assert "No SHACL targets" in run("--fetch-imports", status=2).err

@@ -4,7 +4,9 @@ A `Model` owns an assertion graph and selects `Library` objects through its
 manifest. A library can contribute shapes, vocabulary and reusable templates.
 For a new graph, use `Model("urn:plant:", libraries=[lib])`. For an existing
 graph use the project's ontology identifier and preserve its instance IRIs.
-`Model` includes an ontology declaration. Use `prepare` with the original RDFLib
+`Model` includes an ontology declaration. Add [the selected imports](ontology_imports.md)
+to that declaration before exporting. Manifest membership alone is invisible
+in the saved Turtle. Use `prepare` with the original RDFLib
 graph when you need to check exactly the supplied triples.
 
 ## Construct assertions

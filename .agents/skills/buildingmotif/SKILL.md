@@ -15,21 +15,45 @@ A model can be explored, edited and checked entirely in memory.
 - **Scope.** State which requirements and imports a conformance claim covers. Missing targets or partial definitions can give a misleading pass.
 - **Changes.** Preserve the baseline when comparing alternatives. Check the combined effect of selected edits, including new findings. Keep exploratory changes separate from writes to files or a live catalog.
 
-## Objects you can compose
+## Generating and validating a model
+
+Use the requested vocabulary for the assertions. For a WaTr point list,
+read [WaTr](references/watr_vocabulary.md) and [223](references/223p_vocabulary.md)
+before mapping tags. Check the project's existing model for its release.
+
+Write one Turtle model with an `owl:Ontology` header and `owl:imports`
+for the selected ontology roots. Preserve existing imports when editing.
+Use the ontology IRI declared by the release. For example, this WaTr
+0.3.rc2 draft assumes a clarifier identified as C1.
 
 ```python
-from rdflib import Graph
-from buildingmotif import Library, Model
+from rdflib import OWL, RDF, Namespace, URIRef
+from buildingmotif import Model
 
-requirements = Library.in_memory("project", Graph().parse("requirements.ttl"))
-model = Model("urn:plant:", libraries=[requirements])
-model.add(Graph().parse("plant.ttl"))
+model = Model("urn:plant")
+site = Namespace("urn:plant:")
+watr = Namespace("https://watermetadata.org/ontology/watr#")
+release = URIRef("https://watermetadata.org/ontology/0.3.rc2/watr")
+model.add((URIRef(model.name), OWL.imports, release))
+model.add((site.C1, RDF.type, watr.Clarifier))
+model.graph.serialize(destination="draft.ttl", format="turtle")
 ```
 
-`model.graph` holds assertions. `model.manifest` selects libraries.
-`model.vocabulary` indexes their definitions. `a = model.analyze()` snapshots
-the model for queries and trials. Access `a.findings`, `a.inferred` or
-`a.closure` as needed. Take a fresh snapshot after editing the model.
+The model needs no separate requirements file. To validate from the saved
+header, run [validate_model.py](scripts/validate_model.py) with the skill's
+Python and the model path. Use `--fetch-imports` for trusted imports when
+network access is allowed, or `--ontology PATH` for each local definition.
+See [import resolution](references/ontology_imports.md) for examples.
+Report missing IRIs if resolution fails. Counting triples or checking
+prefixes cannot establish SHACL conformance.
+
+## Objects you can compose
+
+`model.graph` holds assertions and the header. `model.manifest` selects
+libraries for `model.analyze()`. File imports and manifest membership
+are independent. With libraries loaded, `model.vocabulary` indexes their
+definitions and `a = model.analyze()` snapshots the model. Access `a.findings`,
+`a.inferred` or `a.closure` as needed. Take a fresh snapshot after edits.
 
 | Question | Operation | More detail |
 |---|---|---|

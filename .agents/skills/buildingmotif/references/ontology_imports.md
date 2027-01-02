@@ -1,5 +1,68 @@
 # Ontology inputs and imports
 
+## One model file
+
+An RDF model can identify its requirements directly. Use one named
+`owl:Ontology` and put `owl:imports` on that subject. For example, a site
+using WaTr 0.2 could start with this header.
+
+```turtle
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix watr: <https://watermetadata.org/ontology/watr#> .
+
+<urn:example:ro-train> a owl:Ontology ;
+    owl:imports <https://watermetadata.org/ontology/0.2/watr> .
+```
+
+Use the release the project chose. `watr:` abbreviates term IRIs. The
+versioned IRI identifies the imported ontology. Its download URL can differ.
+Declare direct dependencies and let OntoEnv follow their own imports.
+Keep site identifiers and imported definitions separate.
+
+`Model.from_file(path, in_memory=True)` preserves the header. It does not
+populate `model.manifest`. Conversely, `model.manifest.add(lib)` selects
+definitions in Python without writing import triples to `model.graph`.
+To export a reusable file, add the header to the assertion graph explicitly
+and serialize that graph. Avoid exporting the store's manifest graph as the
+model or copying every transitive dependency into the header.
+
+## Validate the saved file
+
+Run the [validation helper](../scripts/validate_model.py) with the Python
+interpreter in the skill entry. Use the absolute path to the script when
+working outside the skill directory. Resolve the model path from the working
+directory. For trusted imports with permission to retrieve them, run
+
+```bash
+python scripts/validate_model.py draft.ttl --fetch-imports
+```
+
+Network access is off by default. If project files or a local cache are
+available, register each relevant ontology with `--ontology PATH`. For
+example, the following uses two local definitions.
+
+```bash
+python scripts/validate_model.py draft.ttl --ontology site.ttl --ontology devices.ttl
+```
+
+The helper uses the model's declared IRIs to select definitions, resolves
+dependencies separately, and runs `prepare(shapes=...).validate(data)`.
+It reports the loaded ontologies and findings. Exit 0 means the engine
+reported conformance. Exit 1 accompanies a nonconforming report. A missing
+header, unresolved import or absence of targets stops the check with exit 2.
+An exception or missing report means validation did not finish.
+
+If a download fails, look for a matching release in the project's cache or
+published artifacts. An unresolved import is a reason to report incomplete
+validation and name the IRI. Keep structural observations separate. Check
+whether the intended classes and relationships actually occur in the model
+and whether the loaded shapes target them. A clean report can be vacuous.
+
+A project may also supply custom shapes or a preassembled snapshot.
+[Prepared checks](validation.md) let you test that explicit scope. Name
+the override if it differs from the version in the model. No conventional
+sidecar filename is required.
+
 ## Local definitions
 
 `Library.from_ontology(path, run_shacl_inference=False, infer_templates=False)`

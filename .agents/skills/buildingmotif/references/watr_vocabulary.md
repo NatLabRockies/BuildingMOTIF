@@ -77,10 +77,12 @@ The baseline imports ASHRAE 223 `1.0/model/all`, QUDT **3.3.0** quantity kinds a
 units, and SHACL. These external ontologies are not bundled into `watr.ttl`.
 Query the resolved import closure before concluding that an external term is missing.
 
-Supply the selected WaTr file separately. For a resolved local collection,
-use the [OntoEnv example](ontology_imports.md) with the WaTr file as root.
-Check for missing 223P, SHACL and QUDT definitions. For a direct look at
-the root alone, use the following.
+Put the selected WaTr ontology IRI in the generated model's `owl:imports`.
+Follow the [model imports guide](ontology_imports.md) to validate the file.
+A project using `https://watermetadata.org/ontology/0.2/watr` retains that
+release unless a migration is requested. If the IRI does not resolve, load
+the matching published artifact by path. Check for missing 223P, SHACL
+and QUDT definitions. To inspect a local root alone, use the following.
 
 ```python
 from rdflib import Namespace

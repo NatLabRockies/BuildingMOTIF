@@ -1,5 +1,14 @@
 # Inference and validation
 
+## Start from the model
+
+For a saved Turtle model, first inspect its `owl:Ontology` and `owl:imports`.
+[Validate from the header](ontology_imports.md) with the supplied script.
+If a requested draft lacks a header, add it using the project's ontology
+IRI and selected release. Preserve an existing source file unless asked to
+edit it. For an in-memory model, check `model.manifest.library_names` before
+using `analyze()`. A bare file load leaves that manifest empty.
+
 ## Ask separate questions of a snapshot
 
 ```python

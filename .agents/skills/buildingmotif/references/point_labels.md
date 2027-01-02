@@ -17,6 +17,11 @@ For tables, use the equipment, object name, description, I/O type and units
 columns directly. For schedules, keep the sheet or page with the extracted
 record. Choose the target vocabulary from the project requirements. A SCADA
 export can describe WaTr properties just as readily as Brick points.
+For WaTr, use [the WaTr patterns](watr_vocabulary.md) and
+[223 properties and sensors](223p_vocabulary.md). The Brick mappings below
+apply to Brick projects. Put the [selected release](ontology_imports.md)
+in the output model's `owl:imports`. Verify the actual types in the draft
+against the requested vocabulary before reporting completion.
 
 A mapping table can capture each site's supported expansions and exceptions.
 Group unknown tokens and parsing failures by frequency. Keep the original

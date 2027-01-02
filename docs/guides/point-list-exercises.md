@@ -13,17 +13,16 @@ model out of the two build directories. Give the agent only the inputs in
 its task directory. These directories protect the originals from accidental
 edits. The agent still has the permissions of its process.
 
-From the BuildingMOTIF checkout, activate the v2 environment. For the
-validation exercises, supply cached Turtle files containing the chosen
-requirements and available imports. The paths below use the reference
-workbench cache. Set `BRICK` and `WATR` to your own snapshots if needed.
-The reconciliation exercise uses only the sample files.
+From the BuildingMOTIF checkout, activate the v2 environment. Each
+generated `draft.ttl` should declare the project ontology and its direct
+`owl:imports`. Generating the model needs no extra Turtle file. Validation
+requires access to the imported definitions. Use trusted online sources or
+point the agent to matching local ontologies for offline use.
 
 ```bash
 source .venv/bin/activate
 app=../nawi-annotator
 src="$app/samples/ro-train"
-cache="$app/workbench-data/cache"
 work=$(mktemp -d)
 echo "$work"
 for task in brick watr repair reconcile; do
@@ -32,14 +31,6 @@ for task in brick watr repair reconcile; do
 done
 cp "$src/model.ttl" "$work/repair/"
 cp "$src/model.ttl" "$src/historian.csv" "$work/reconcile/"
-```
-
-```bash
-brick=${BRICK:-"$cache/closure-brick-49b57aa04264.ttl"}
-watr=${WATR:-"$cache/closure-watr-7d4246933789.ttl"}
-cp "$brick" "$work/brick/requirements.ttl"
-cp "$watr" "$work/watr/requirements.ttl"
-cp "$watr" "$work/repair/requirements.ttl"
 ```
 
 Start a fresh foreground session in each chosen directory. For example,
@@ -52,21 +43,23 @@ replace `/skill:buildingmotif` with its skill invocation.
 **Brick**
 
 > /skill:buildingmotif Build a Brick model from points.csv and save it as
-> draft.ttl. Check it against requirements.ttl offline. Explain which rows
-> you modeled, which need clarification, and what the checks establish.
+> draft.ttl with the selected Brick release in owl:imports. Validate from
+> the saved imports. Explain which rows you modeled, which need clarification,
+> and what the checks establish.
 
 **WaTr and ASHRAE 223**
 
 > /skill:buildingmotif Model this water treatment point list with WaTr and
-> ASHRAE 223. Save draft.ttl and validate against requirements.ttl offline.
-> Tell me what else you would need from the plant operator.
+> ASHRAE 223. Save draft.ttl with the WaTr release in owl:imports. Validate
+> from the saved imports and name any unresolved dependencies. Tell me what
+> else you would need from the plant operator.
 
 **Repair**
 
 > /skill:buildingmotif Investigate the conductivity metadata in model.ttl.
-> Compare plausible corrections using points.csv and the supplied
-> requirements.ttl offline. Save a supported correction as draft.ttl,
-> cite the source and explain what changed. Preserve the original.
+> Compare plausible corrections using points.csv and the model's declared
+> imports. Save a supported correction as draft.ttl, cite the source and
+> explain what changed. Preserve the original and its ontology version.
 
 **Reconciliation**
 
@@ -82,17 +75,37 @@ tools actually used, the first place help was needed and what changed after
 a follow-up. An unmodeled point with a clear explanation can be a useful
 result. Check coverage separately from conformance.
 
-For an independent check, run the following in a directory with a draft
-and a supplied Turtle snapshot. The call replays those exact requirements
-without fetching other ontologies.
+Inspect the saved `owl:Ontology` and `owl:imports` and check that the
+draft actually uses the requested classes and relationships. From a task
+directory, use the [installed skill](agent-skill.md) to run a separate
+check. With permission to fetch the declared imports, run
+
+```bash
+python ~/.pi/agent/skills/buildingmotif/scripts/validate_model.py draft.ttl --fetch-imports
+```
+
+For offline checking, replace `--fetch-imports` with `--ontology PATH` for
+each required local ontology. If the definitions are incomplete, record
+the missing IRIs and limit your conclusions to the checks that ran.
+
+## Optional replay of the reference snapshots
+
+To reproduce the older walkthrough below, set `SNAPSHOT` to the absolute
+path of a cached Turtle closure. The reference files were
+`closure-brick-49b57aa04264.ttl` and `closure-watr-7d4246933789.ttl` in
+the annotator's `workbench-data/cache`. These snapshots test a fixed set
+of rules. The WaTr snapshot uses 0.3.rc2 while the original sample declares
+0.2. Report that comparison separately from validation of the declared
+version. Keep the snapshot outside the task directory.
 
 ```python
 from collections import Counter
+from os import environ
 from pathlib import Path
 from rdflib import Graph
 from buildingmotif import prepare
 
-checks = prepare(turtle=Path("requirements.ttl").read_bytes())
+checks = prepare(turtle=Path(environ["SNAPSHOT"]).read_bytes())
 draft = Graph().parse("draft.ttl")
 result = checks.validate(draft)
 print(len(draft), result.conforms, Counter(f.severity for f in result.findings))
