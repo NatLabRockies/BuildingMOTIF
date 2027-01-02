@@ -16,7 +16,7 @@ def importing(name, dependency):
 
 
 @pytest.mark.parametrize("cache", [True, False])
-def test_retired_spl_import_is_local_and_transitive(tmp_path, cache):
+def test_retired_spl_import_is_skipped_transitively(tmp_path, cache):
     child = tmp_path / "child.ttl"
     child_iri = URIRef(child.as_uri())
     importing(child_iri, SPL).serialize(child, format="turtle")
@@ -33,18 +33,26 @@ def test_retired_spl_import_is_local_and_transitive(tmp_path, cache):
         model.manifest.add(lib)
         assert set(model.manifest.library_names) == {str(ROOT), str(child_iri)}
         model.manifest.shapes_graph()
-        assert not bm.ontology_environment.missing_imports(root)
+        env = bm.ontology_environment
+        assert not env.missing_imports(root)
+        assert not env.knows(str(SPL))
+        assert set(env.env.get_ontology_names()) == {str(ROOT), str(child_iri)}
+        assert env.env.resolve_alias(str(SPL)) is None
 
     with BuildingMOTIF(uri, **options) as bm:
         env = bm.ontology_environment
         assert not env.missing_imports()
+        assert not env.knows(str(SPL))
         assert set(env.closure_names(str(ROOT))) == {str(ROOT), str(child_iri)}
         assert (child_iri, OWL.imports, SPL) in env.graph_copy(str(child_iri))
         graph = importing(URIRef("urn:test:another"), SPL)
         name = env.add(graph)
         assert set(env.iter_closure_triples(name)) == set(graph)
         assert env.closure_names(name) == [name]
-        assert len(env.dependencies_copy(graph)[0]) == 0
+        assert env.closure_copy(name)[1] == [name]
+        assert env.env.is_strict()
+        assert len(env.dependencies_copy(graph, fetch_missing=True)[0]) == 0
+        assert (URIRef(name), OWL.imports, SPL) in graph
         assert env.import_dependencies(graph, fetch_missing=True) == []
         assert set(graph.subjects(RDF.type, OWL.Ontology)) == {URIRef(name)}
 
@@ -69,11 +77,11 @@ def test_retired_import_is_exact():
         assert exc.value.imports == [str(other)]
 
 
-def test_local_spl_takes_precedence():
-    with BuildingMOTIF("sqlite://", ontology_offline=True) as bm:
+def test_other_imports_still_fail_in_strict_mode():
+    with BuildingMOTIF("sqlite://", ontology_offline=True, ontology_strict=True) as bm:
         env = bm.ontology_environment
-        env.add(importing(ROOT, SPL))
-        local = Graph().add((SPL, RDF.type, OWL.Ontology))
-        env.add(local)
-        assert set(env.graph_copy(str(SPL))) == set(local)
-        assert str(SPL) in env.closure_names(str(ROOT))
+        graph = importing(ROOT, SPL)
+        graph.add((ROOT, OWL.imports, URIRef("https://example.org/other")))
+        with pytest.raises(ValueError, match="https://example.org/other"):
+            env.add(graph)
+        assert env.env.is_strict()

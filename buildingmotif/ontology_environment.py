@@ -1,6 +1,7 @@
 import logging
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, Optional, Tuple, Union
 
 import rdflib
 from ontoenv import CatalogRecoveryError, OntoEnv, UnresolvedImportError
@@ -23,12 +24,6 @@ __all__ = [
 
 
 RETIRED_SPL = rdflib.URIRef("http://spinrdf.org/spl")
-_EMPTY_PATH = Path(__file__).resolve().parent / "resources" / "ignored-import.ttl"
-_EMPTY_IMPORT = _EMPTY_PATH.as_uri()
-
-
-def _members(names: Iterable[str]) -> list[str]:
-    return [name for name in names if name != _EMPTY_IMPORT]
 
 
 class OntologyImportsNotFound(Exception):
@@ -80,18 +75,6 @@ class OntologyEnvironment:
         else:
             self.env = self._connect_recovering(str(path), store, options)
 
-        if _EMPTY_IMPORT in self.env or str(RETIRED_SPL) in self.env.missing_imports():
-            self._bind_retired_import()
-
-    def _bind_retired_import(self) -> None:
-        # OntoEnv 0.7 applies exclude_ontologies *after* fetching. A local
-        # alias also prevents indirect downloads and works in strict mode.
-        if str(RETIRED_SPL) in self.env:
-            return
-        if _EMPTY_IMPORT not in self.env:
-            self.env.add(str(_EMPTY_PATH), fetch_imports=False)
-        self.env.add_alias(str(RETIRED_SPL), _EMPTY_IMPORT)
-
     @staticmethod
     def _connect_recovering(
         path: str, store: Optional["BuildingMOTIFGraphStore"], options: Dict[str, Any]
@@ -124,19 +107,45 @@ class OntologyEnvironment:
         fetch_imports: bool = True,
         overwrite: bool = True,
     ) -> str:
-        if fetch_imports:
-            self._bind_retired_import()
         name = self.env.add(
             str(source) if isinstance(source, Path) else source,
             overwrite=overwrite,
-            fetch_imports=fetch_imports,
+            fetch_imports=False,
         )
-        # An explicitly supplied local copy takes precedence over our alias.
-        if name == str(RETIRED_SPL) and self.env.resolve_alias(name) == _EMPTY_IMPORT:
-            self.env.remove_alias(name)
-        if not fetch_imports and str(RETIRED_SPL) in self.env.missing_imports(name):
-            self._bind_retired_import()
+        if fetch_imports:
+            self._fetch_imports(name)
         return name
+
+    def _fetch_imports(self, root: Union[str, rdflib.Graph]) -> None:
+        # OntoEnv 0.7 applies exclude_ontologies after retrieval. Ask the
+        # catalog for missing imports at each level so SPL is never requested.
+        attempted: set[str] = set()
+        while pending := set(self.missing_imports(root)) - attempted:
+            for iri in sorted(pending):
+                attempted.add(iri)
+                try:
+                    self.env.add(iri, fetch_imports=False)
+                except ValueError as exc:
+                    if self.env.is_strict():
+                        raise
+                    logging.getLogger(__name__).warning(
+                        "Could not load %s: %s", iri, exc
+                    )
+
+    @contextmanager
+    def _reading_closure(self, root: Union[str, rdflib.Graph]) -> Iterator[None]:
+        # The source triples still declare SPL. Relax the native closure
+        # check only if we verified it is the sole unresolved import.
+        if not self.env.is_strict() or set(self.env.missing_imports(root)) != {
+            str(RETIRED_SPL)
+        }:
+            yield
+            return
+        self.env.set_strict(False)
+        try:
+            yield
+        finally:
+            self.env.set_strict(True)
 
     def namespaces(self, ontology: str) -> Dict[str, str]:
         """Prefix bindings declared by this catalog member."""
@@ -163,12 +172,13 @@ class OntologyEnvironment:
         :meth:`closure_names` when only the closure's ontology names are
         needed, or :meth:`iter_closure_triples` to stream its triples.
         """
-        graph, names = self.env.copy_closure(
-            ontology,
-            rewrite_sh_prefixes=False,
-            recursion_depth=recursion_depth,
-        )
-        return graph, _members(names)
+        with self._reading_closure(ontology):
+            graph, names = self.env.copy_closure(
+                ontology,
+                rewrite_sh_prefixes=False,
+                recursion_depth=recursion_depth,
+            )
+        return graph, list(names)
 
     def closure_names(self, ontology: str, recursion_depth: int = -1) -> list[str]:
         """The names in an ontology's imports closure, without building a graph.
@@ -176,14 +186,18 @@ class OntologyEnvironment:
         Use this instead of :meth:`closure_copy` when callers only need the
         ontology names. It avoids building a merged RDF graph.
         """
-        return _members(
-            self.env.list_closure(ontology, recursion_depth=recursion_depth)
-        )
+        with self._reading_closure(ontology):
+            return list(
+                self.env.list_closure(ontology, recursion_depth=recursion_depth)
+            )
 
     def iter_closure_triples(
         self, ontology: str, recursion_depth: int = -1
     ) -> Iterable[Tuple[rdflib.term.Node, rdflib.term.Node, rdflib.term.Node]]:
-        return self.env.iter_closure_triples(ontology, recursion_depth=recursion_depth)
+        with self._reading_closure(ontology):
+            return self.env.iter_closure_triples(
+                ontology, recursion_depth=recursion_depth
+            )
 
     def dependencies_copy(
         self,
@@ -192,20 +206,18 @@ class OntologyEnvironment:
         recursion_depth: int = -1,
         fetch_missing: bool = False,
     ) -> Tuple[rdflib.Graph, list[str]]:
-        if fetch_missing or (None, rdflib.OWL.imports, RETIRED_SPL) in graph:
-            self._bind_retired_import()
-        result, names = self.env.get_dependencies(
-            graph,
-            graph_name=graph_name,
-            recursion_depth=recursion_depth,
-            fetch_missing=fetch_missing,
-        )
-        # get_dependencies synthesizes a root declaration even for an empty file.
-        copied = self._copy_graph(result)
-        copied.remove(
-            (rdflib.URIRef(_EMPTY_IMPORT), rdflib.RDF.type, rdflib.OWL.Ontology)
-        )
-        return copied, _members(names)
+        if fetch_missing:
+            self._fetch_imports(graph)
+        if (None, rdflib.OWL.imports, RETIRED_SPL) in graph:
+            graph = self._copy_graph(graph)
+            graph.remove((None, rdflib.OWL.imports, RETIRED_SPL))
+        with self._reading_closure(graph):
+            result, names = self.env.get_dependencies(
+                graph,
+                graph_name=graph_name,
+                recursion_depth=recursion_depth,
+            )
+        return self._copy_graph(result), list(names)
 
     def import_dependencies(
         self,
@@ -213,14 +225,14 @@ class OntologyEnvironment:
         recursion_depth: int = -1,
         fetch_missing: bool = False,
     ) -> list[str]:
-        if fetch_missing or (None, rdflib.OWL.imports, RETIRED_SPL) in graph:
-            self._bind_retired_import()
-        names = self.env.import_dependencies(
-            graph,
-            recursion_depth=recursion_depth,
-            fetch_missing=fetch_missing,
-        )
-        return _members(names)
+        if fetch_missing:
+            self._fetch_imports(graph)
+        if (None, rdflib.OWL.imports, RETIRED_SPL) in graph:
+            graph.remove((None, rdflib.OWL.imports, RETIRED_SPL))
+        with self._reading_closure(graph):
+            return list(
+                self.env.import_dependencies(graph, recursion_depth=recursion_depth)
+            )
 
     def missing_imports(
         self, ontology_or_graph: Optional[Union[str, rdflib.Graph]] = None
@@ -232,7 +244,7 @@ class OntologyEnvironment:
         ]
 
     def ontology_names(self) -> list[str]:
-        return _members(self.env.get_ontology_names())
+        return list(self.env.get_ontology_names())
 
     def knows(self, ontology: str) -> bool:
         """Whether ontoenv can resolve ``ontology``.
