@@ -70,6 +70,8 @@ with the original. The caller chooses the execution environment, permissions
 and review policy. A model fork isolates graph edits. Code execution still
 uses the permissions of the Python process.
 
+For a larger example, try the [reverse osmosis point list exercises](point-list-exercises.md).
+
 ## Use the skill in another project
 
 For a project with a different skill discovery directory, specify its

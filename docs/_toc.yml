@@ -28,6 +28,7 @@ parts:
   - file: guides/generating-queries.md
   - file: guides/knowledge-retrieval.md
   - file: guides/agent-skill.md
+  - file: guides/point-list-exercises.md
 - caption: Explainations
   chapters:
   - file: explanations/storage-architecture.md

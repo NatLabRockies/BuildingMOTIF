@@ -32,7 +32,32 @@ Run the cases on independent graphs through the existing API first. Then use the
 - [ ] **4a follow-up.** Explore paths between arbitrary shapes, including constraints on intermediate nodes. Consider indexing template definitions by the classes they instantiate.
 - [x] **4b. Expose evidence.** [Cite source cells, page regions and passages](docs/tutorials/evidence.md) on individual edits. [Graph tests](tests/unit/test_evidence.py) run offline. [Index tests](tests/unit/knowledge/test_qdrant_index.py) detect stale citations after reindexing.
 - [x] **5a. Verify the consumer.** The annotator compared conformance and detailed findings on 11 Brick, 223P and WaTr cases, including a stored revision. These checks use identical cached closures, including their import gaps. Use `prepare(turtle=closure_bytes)` to preserve a cached engine input verbatim. Compare validated results with `before.compare(after)` on one prepared validator. [Tests](tests/unit/dataclasses/test_device_validation.py) cover lazy RDF access and semantic differences.
-- [ ] **5b. Adopt the verified commit in the annotator.** Keep revision approval, routing and model-specific agent strategies in the application. Recheck complete import catalogs separately from cached closure parity.
+- [ ] **5b. Finish adoption in the annotator.** The annotator working tree pins `542d2773` and uses the prepared validation path. The dependency and application changes still need to land together. Recheck complete import catalogs separately from cached closure parity. Keep revision approval, routing and model-specific strategies in the application.
+- [x] **Skill distribution.** The [v2 skill](.agents/skills/buildingmotif/SKILL.md) describes independent operations and includes four runnable examples (`2baf6bc8`). [Installation](docs/guides/agent-skill.md) works from an editable checkout and a wheel via `buildingmotif skill install --pi` or `--dir` (`64f1e0ab`).
+
+## Phase 6 — Modeling with the skill
+
+The development question is where a competent user or coding agent gets stuck
+when given an ordinary objective, a source file and the public API.
+
+- [ ] **6a. Try realistic tasks.** [Four RO exercises](docs/guides/point-list-exercises.md)
+  cover Brick and WaTr builds, a repair and conflicting sources. Input isolation
+  and a Python walkthrough are complete. Foreground Pi sessions remain open.
+  Save the first result and the smallest intervention that helped, if any.
+  Distinguish a missed tool call from a missing definition, insufficient
+  source evidence or a difficult API.
+- [ ] **6b. Address observed friction.** Reproduce each obstacle with a small
+  Python example. Correct a misleading example or reference directly. Add a
+  public operation only when it is useful independently of the agent. Possible
+  areas include grouping source records without losing coordinates, discovering
+  templates by class and explaining which graph introduced a finding.
+- [ ] **6c. Keep useful examples executable.** Turn successful investigations
+  into small offline examples and test their results. Include a case where
+  leaving a fact unresolved is the best outcome. Preserve the user's freedom
+  to choose tools, order of work and review policy.
+
+Keep a full model comparison, a new agent runtime, learned archive routing,
+shape-to-shape search and faster graph forks outside this exploratory phase.
 
 ## Starting locally
 
