@@ -191,3 +191,47 @@ def test_shape_to_query(clean_building_motif, shape_name, query_clauses):
         assert clause in query, query
     # Validate that the query executes correctly
     g.query(query)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "( :feeds :hasPart :hasPoint )",
+        "[ sh:inversePath :measures ]",
+        "[ sh:alternativePath ( :sensor :backupSensor ) ]",
+    ],
+)
+def test_shape_to_query_property_paths(path):
+    sc = Library.in_memory("queries").get_shape_collection()
+    sc.graph.parse(
+        data=f"""
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        @prefix : <urn:site:> .
+        :shape a sh:NodeShape ;
+            sh:targetClass :FanCoil ;
+            sh:property [
+                sh:path {path} ;
+                sh:qualifiedMinCount 1 ;
+                sh:qualifiedValueShape [ sh:class :Sensor ] ;
+                sh:name "roomTemp"
+            ] .
+        """,
+        format="turtle",
+    )
+    data = Graph().parse(
+        data="""
+        @prefix : <urn:site:> .
+        :unit a :FanCoil ; :feeds :zone ; :backupSensor :temperature .
+        :zone :hasPart :room .
+        :room :hasPoint :temperature, :setpoint .
+        :temperature a :Sensor ; :measures :unit .
+        :setpoint a :Setpoint .
+        :unrelated a :Sensor .
+        """,
+        format="turtle",
+    )
+    site = rdflib.Namespace("urn:site:")
+    query = sc.shape_to_query(site.shape)
+    assert [(row.target, row.roomTemp) for row in data.query(query)] == [
+        (site.unit, site.temperature)
+    ]

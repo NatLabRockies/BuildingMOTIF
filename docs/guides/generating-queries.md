@@ -131,15 +131,12 @@ df = pd.DataFrame(res.bindings)
 print(df.iloc[0])
 ```
 
-### Extracting the values directly, without a query
-
-`shape_to_query` translates [a subset of SHACL](../explanations/shacl_to_sparql.md).
-The v2 query translator currently fails on the sequence path below. Use
-`shape_to_df` or `shape_map` for extraction with that path.
+### Follow a sequence of properties
 
 Extend the shape to follow the fan coil to a zone, the zone to a space,
-and the space to its air temperature sensor. Compile after adding the
-new property so the SHACL engine sees the whole shape.
+and the space to its air temperature sensor. The SHACL list becomes the
+SPARQL path `brick:feeds / brick:hasPart / brick:hasPoint`. Generate the
+query again to include the new property.
 
 ```{code-cell}
 sc.graph.parse(data="""
@@ -153,6 +150,19 @@ sc.graph.parse(data="""
         sh:name "roomTemp" ;
     ] .
 """, format="turtle")
+query = sc.shape_to_query(app1_shape)
+row, = model.graph.query(query)
+assert row.roomTemp == URIRef("urn:building1/:BuildingName_01:FCU048_RoomTmp")
+print(row.roomTemp)
+```
+
+### Extract values directly with SHACL
+
+`shape_to_query` translates [a subset of SHACL](../explanations/shacl_to_sparql.md).
+For results that account for the full shape, compile the model and inspect
+the bindings from the SHACL engine.
+
+```{code-cell}
 compiled = model.compile()
 df = compiled.shape_to_df(app1_shape)
 print(df)
